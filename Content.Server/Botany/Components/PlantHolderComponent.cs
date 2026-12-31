@@ -25,6 +25,17 @@ public sealed partial class PlantHolderComponent : Component
     [DataField]
     public int MissingGas;
 
+    // SCM-start
+    // Independent of growth; rapid care must not push the next exposure check forward.
+    [DataField(customTypeSerializer: typeof(TimeOffsetSerializer))]
+    internal TimeSpan NextAtmosphericStress;
+
+    // Transient: don't transfer an ongoing tile fire with saved trays or seeds.
+    internal (EntityUid Grid, Vector2i Tile, int Cycle, TimeSpan Last, TimeSpan Duration)? HeatCulture;
+    public bool SelectionDormant;
+    public int? SelectionWakeAge;
+    // SCM-end
+
     /// <summary>
     /// Time between plant growth updates.
     /// </summary>
@@ -107,6 +118,8 @@ public sealed partial class PlantHolderComponent : Component
 
     [DataField]
     public SeedData? Seed;
+
+    public ulong OccupantRevision; // SCM: selector binds to one physical planting, not a shared species prototype.
 
     /// <summary>
     /// True if the plant is losing health due to too high/low temperature.

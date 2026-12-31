@@ -36,19 +36,24 @@ public sealed partial class PlantAnalyzerWindow : FancyWindow
         Toxins.AccentColor = BotanyUiHelpers.Toxins;
         Water.AccentColor = BotanyUiHelpers.Water;
         Nutrients.AccentColor = BotanyUiHelpers.Nutrients;
+        SetDataVisibility(false); // SCM
     }
 
     public void Populate(PlantAnalyzerScannedSeedPlantInformation msg)
     {
-        var target = _entities.GetEntity(msg.TargetEntity);
-        NoData.Visible = target == null;
-        if (target == null)
+        // SCM-start: never leave old plant data visible after an empty result.
+        if (msg.TargetEntity is not { } target || target == NetEntity.Invalid)
+        {
+            SetDataVisibility(false);
             return;
+        }
+        SetDataVisibility(true);
+        // SCM-end
 
         PlantName.Text = string.IsNullOrEmpty(msg.SeedName)
             ? Loc.GetString("plant-analyzer-unknown-plant")
             : Loc.GetString(msg.SeedName);
-        UpdateSprite(target.Value, msg);
+        UpdateSprite(target, msg); // SCM
         UpdateTraits(msg);
         UpdateStatus(msg);
         UpdateConditions(msg);
@@ -58,7 +63,25 @@ public sealed partial class PlantAnalyzerWindow : FancyWindow
         BotanyUiHelpers.SetLines(Warnings, msg.Warnings.Select(id => Loc.GetString(id)), "botany-ui-warnings-none");
     }
 
-    private void UpdateSprite(EntityUid target, PlantAnalyzerScannedSeedPlantInformation msg)
+    // SCM-start
+    private void SetDataVisibility(bool valid)
+    {
+        NoData.Visible = !valid;
+        PlantName.Visible = valid;
+        PlantPortrait.Visible = valid;
+        TraitsPanel.Visible = valid;
+        WarningsPanel.Visible = valid;
+        ScanDetails.Visible = valid;
+        if (!valid)
+        {
+            ProductView.Visible = false;
+            PacketView.Visible = false;
+            PacketView.SetEntity(NetEntity.Invalid);
+        }
+    }
+    // SCM-end
+
+    private void UpdateSprite(NetEntity target, PlantAnalyzerScannedSeedPlantInformation msg) // SCM
     {
         // A tray shows what grows in it, a seed packet shows itself.
         var product = msg.IsTray && msg.ProductPrototype != null && _prototypes.HasIndex<EntityPrototype>(msg.ProductPrototype);
@@ -67,7 +90,7 @@ public sealed partial class PlantAnalyzerWindow : FancyWindow
         if (product)
             ProductView.SetPrototype(msg.ProductPrototype);
         else
-            PacketView.SetEntity(target);
+            PacketView.SetEntity(target); // SCM: resolve this network sprite when it arrives.
     }
 
     private void UpdateTraits(PlantAnalyzerScannedSeedPlantInformation msg)
@@ -151,8 +174,9 @@ public sealed partial class PlantAnalyzerWindow : FancyWindow
             Range(msg.IdealHeat - msg.HeatTolerance, msg.IdealHeat + msg.HeatTolerance, kelvin));
         Pressure.Update(Loc.GetString("botany-ui-pressure"),
             Range(msg.LowPressureTolerance, msg.HighPressureTolerance, Loc.GetString("botany-ui-unit-kpa")));
-        Light.Update(Loc.GetString("botany-ui-light"),
-            Range(msg.IdealLight - msg.LightTolerance, msg.IdealLight + msg.LightTolerance, Loc.GetString("botany-ui-unit-light")));
+        // SCM-start: this native holder never checks illumination; don't present prototype metadata as a requirement.
+        Light.Update(Loc.GetString("botany-ui-light"), Loc.GetString("botany-ui-condition-light-unused"));
+        // SCM-end
         Toxins.Update(Loc.GetString("botany-ui-toxins"),
             Loc.GetString("botany-ui-condition-maximum", ("maximum", $"{msg.ToxinsTolerance:0.#}"), ("unit", string.Empty)));
         Water.Update(Loc.GetString("botany-ui-water"),

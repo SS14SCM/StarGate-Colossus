@@ -79,6 +79,7 @@ public sealed partial class BotanySwabSystem : EntitySystem
         if (swab.SeedData == null)
         {
             // Pick up pollen
+            BotanySystem.MarkSeedShared(plant.Seed); // SCM
             swab.SeedData = plant.Seed;
             _popupSystem.PopupEntity(Loc.GetString("botany-swab-from"), args.Args.Target.Value, args.Args.User);
         }
@@ -88,6 +89,7 @@ public sealed partial class BotanySwabSystem : EntitySystem
             if (old == null)
                 return;
             plant.Seed = _mutationSystem.Cross(swab.SeedData, old); // Cross-pollenate
+            BotanySystem.MarkSeedShared(old); // SCM
             swab.SeedData = old; // Transfer old plant pollen to swab
             _popupSystem.PopupEntity(Loc.GetString("botany-swab-to"), args.Args.Target.Value, args.Args.User);
         }

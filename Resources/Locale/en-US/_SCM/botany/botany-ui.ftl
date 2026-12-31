@@ -43,6 +43,7 @@ botany-ui-tray-plant-dead = Tray contains [color=crimson]dead {$plant}[/color].
 botany-ui-section-conditions = Required conditions
 botany-ui-condition-range = {$minimum} - {$maximum} {$unit}
 botany-ui-condition-maximum = <= {$maximum} {$unit}
+botany-ui-condition-light-unused = Not checked
 botany-ui-condition-usage = {$amount} u per cycle
 
 botany-ui-section-consumed-gases = Consumed gases

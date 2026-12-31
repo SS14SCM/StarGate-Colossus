@@ -29,16 +29,33 @@ public sealed partial class BotanySystem
             return;
 
         solutionContainer.RemoveAllSolution();
-        foreach (var (chem, quantity) in seed.Chemicals)
+        foreach (var (chem, amount) in GetProduceChemistry(seed)) // SCM
         {
-            var amount = FixedPoint2.New(quantity.Min);
-            if (quantity.PotencyDivisor > 0 && seed.Potency > 0)
-                amount += FixedPoint2.New(seed.Potency / quantity.PotencyDivisor);
-            amount = FixedPoint2.New(MathHelper.Clamp(amount.Float(), quantity.Min, quantity.Max));
             solutionContainer.MaxVolume += amount;
             solutionContainer.AddReagent(chem, amount);
         }
     }
+
+    // SCM-start
+    public static IEnumerable<(string Reagent, FixedPoint2 Amount)> GetProduceChemistry(SeedData seed)
+    {
+        if (seed.SynthesisCurve is { } curve)
+        {
+            if (curve.TryAmount(seed.EffectivePotency, out var amount))
+                yield return (curve.Selected, amount);
+            yield break;
+        }
+
+        foreach (var (chem, quantity) in seed.Chemicals)
+        {
+            var amount = FixedPoint2.New(quantity.Min);
+            if (quantity.PotencyDivisor > 0 && seed.EffectivePotency > 0)
+                amount += FixedPoint2.New(seed.EffectivePotency / quantity.PotencyDivisor);
+            amount = FixedPoint2.New(MathHelper.Clamp(amount.Float(), quantity.Min, quantity.Max));
+            yield return (chem, amount);
+        }
+    }
+    // SCM-end
 
     // SCM-start: produce stacks
     /// <summary>
@@ -55,7 +72,7 @@ public sealed partial class BotanySystem
         ProduceGrown(target, produce);
 
         if (sourceProduce.Seed != null)
-            _appearance.SetData(target, ProduceVisuals.Potency, sourceProduce.Seed.Potency);
+            _appearance.SetData(target, ProduceVisuals.Potency, sourceProduce.Seed.EffectivePotency); // SCM
 
         if (_solutionContainerSystem.TryGetSolution(source, sourceProduce.SolutionName, out _, out var sourceSolution)
             && _solutionContainerSystem.TryGetSolution(target, produce.SolutionName, out var targetSolution, out _))

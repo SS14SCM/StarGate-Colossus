@@ -163,6 +163,7 @@
       - SyringeBluespace
       - PlantBagOfHolding
       - PlantAnalyzer
+      - SCMLocalPlantSelector # SCM
       - JanicartFlatpack
       - FireExtinguisherBluespace # DeltaV # Uncommented by SCM
 

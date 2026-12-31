@@ -1,3 +1,4 @@
+using Content.Shared._SCM.Botany.Selection; // SCM
 using Content.Server.Atmos.EntitySystems;
 using Content.Server.Botany.Components;
 using Content.Server.Kitchen.Components;
@@ -58,6 +59,7 @@ public sealed partial class PlantHolderSystem : EntitySystem
         SubscribeLocalEvent<PlantHolderComponent, InteractUsingEvent>(OnInteractUsing);
         SubscribeLocalEvent<PlantHolderComponent, InteractHandEvent>(OnInteractHand);
         SubscribeLocalEvent<PlantHolderComponent, SolutionTransferredEvent>(OnSolutionTransferred);
+        SubscribeLocalEvent<PlantHolderComponent, TileFireEvent>(OnTileFire); // SCM
     }
 
     public override void Update(float frameTime)
@@ -82,8 +84,10 @@ public sealed partial class PlantHolderSystem : EntitySystem
         if (component.Seed == null)
             return 0;
 
-        var result = Math.Max(1, (int)(component.Age * component.Seed.GrowthStages / component.Seed.Maturation));
-        return result;
+        // SCM-start
+        // Keep the native unbounded progression for clipping (single-stage species need a mature sample too).
+        return Math.Max(1, (int) (SelectionGrowthAge(component) * component.Seed.GrowthStages / component.Seed.EffectiveMaturation));
+        // SCM-end
     }
 
     private void OnExamine(Entity<PlantHolderComponent> entity, ref ExaminedEvent args)
@@ -106,12 +110,12 @@ public sealed partial class PlantHolderSystem : EntitySystem
                     ("seedName", displayName),
                     ("toBeForm", displayName.EndsWith('s') ? "are" : "is")));
 
-                if (component.Health <= component.Seed.Endurance / 2)
+                if (component.Health <= component.Seed.EffectiveEndurance / 2) // SCM
                 {
                     args.PushMarkup(Loc.GetString(
                         "plant-holder-component-something-already-growing-low-health-message",
                         ("healthState",
-                            Loc.GetString(component.Age > component.Seed.Lifespan
+                            Loc.GetString(component.Age > component.Seed.EffectiveLifespan // SCM
                                 ? "plant-holder-component-plant-old-adjective"
                                 : "plant-holder-component-plant-unhealthy-adjective"))));
                 }
@@ -171,6 +175,7 @@ public sealed partial class PlantHolderSystem : EntitySystem
                     ("seedNoun", noun)), args.User, PopupType.Medium);
 
                 component.Seed = seed;
+                component.OccupantRevision++; // SCM
                 component.Dead = false;
                 component.Age = 1;
                 if (seeds.HealthOverride != null)
@@ -179,7 +184,7 @@ public sealed partial class PlantHolderSystem : EntitySystem
                 }
                 else
                 {
-                    component.Health = component.Seed.Endurance;
+                    component.Health = component.Seed.EffectiveEndurance; // SCM
                 }
                 component.LastCycle = _gameTiming.CurTime;
 
@@ -340,7 +345,7 @@ public sealed partial class PlantHolderSystem : EntitySystem
             var seed = produce.Seed;
             if (seed != null)
             {
-                var nutrientBonus = seed.Potency / 2.5f;
+                var nutrientBonus = seed.EffectivePotency / 2.5f; // SCM
                 AdjustNutrient(uid, nutrientBonus, component);
             }
             QueueDel(args.Used);
@@ -382,6 +387,7 @@ public sealed partial class PlantHolderSystem : EntitySystem
             return;
         }
 
+        var severeDue = IsAtmosphericStressDue(component, curTime); // SCM
         component.LastCycle = curTime;
 
         // Process mutations
@@ -414,7 +420,11 @@ public sealed partial class PlantHolderSystem : EntitySystem
             && component.WeedLevel >= component.Seed.WeedHighLevelThreshold)
         {
             SpawnAttachedTo(component.Seed.KudzuPrototype, Transform(uid).Coordinates.SnapToGrid(EntityManager)); // SCM
-            component.Seed.TurnIntoKudzu = false;
+            // SCM-start
+            if (!component.Seed.Immutable)
+                EnsureUniqueSeed(uid, component);
+            component.Seed!.TurnIntoKudzu = false;
+            // SCM-end
             component.Health = 0;
         }
 
@@ -444,8 +454,24 @@ public sealed partial class PlantHolderSystem : EntitySystem
                 component.UpdateSpriteAfterUpdate = true;
         }
 
+        // SCM-start
+        var existingEnvironment = _atmosphere.GetContainingMixture(uid, true, true) ?? GasMixture.SpaceGas;
+        var preCycleAge = component.Age;
+        var sleeping = NeedsSelectionSleep(component, existingEnvironment);
+        // SCM-end
+
         // Advance plant age here.
-        if (component.SkipAging > 0)
+        // SCM-start
+        if (sleeping)
+        {
+            // A forced care update still consumes its skip; never carry extra growth debt into the wake cycle.
+            if (component.SkipAging > 0)
+                component.SkipAging--;
+            // Clear a stale fire-exposure timer rather than allowing hibernation to earn mutations.
+            component.HeatCulture = null;
+        }
+        else if (component.SkipAging > 0)
+        // SCM-end
             component.SkipAging--;
         else
         {
@@ -456,7 +482,7 @@ public sealed partial class PlantHolderSystem : EntitySystem
         }
 
         // Nutrient consumption.
-        if (component.Seed.NutrientConsumption > 0 && component.NutritionLevel > 0 && _random.Prob(0.75f))
+        if (!sleeping && component.Seed.NutrientConsumption > 0 && component.NutritionLevel > 0 && _random.Prob(0.75f)) // SCM
         {
             component.NutritionLevel -= MathF.Max(0f, component.Seed.NutrientConsumption * HydroponicsSpeedMultiplier);
             if (component.DrawWarnings)
@@ -464,7 +490,7 @@ public sealed partial class PlantHolderSystem : EntitySystem
         }
 
         // Water consumption.
-        if (component.Seed.WaterConsumption > 0 && component.WaterLevel > 0 && _random.Prob(0.75f))
+        if (!sleeping && component.Seed.WaterConsumption > 0 && component.WaterLevel > 0 && _random.Prob(0.75f)) // SCM
         {
             component.WaterLevel -= MathF.Max(0f,
                 component.Seed.WaterConsumption * HydroponicsConsumptionMultiplier * HydroponicsSpeedMultiplier);
@@ -472,6 +498,25 @@ public sealed partial class PlantHolderSystem : EntitySystem
                 component.UpdateSpriteAfterUpdate = true;
         }
 
+        // SCM-start
+        // Enter sleep in the same cycle that brings resources below the threshold.
+        sleeping = NeedsSelectionSleep(component, existingEnvironment);
+        if (sleeping || component.SelectionDormant)
+        {
+            if (sleeping)
+                component.Age = preCycleAge;
+            else if (!component.Harvest && component.Seed.SelectedDormancy)
+            {
+                component.SelectionWakeAge = component.Age;
+                component.LastProduce = component.Age;
+            }
+            if (component.SelectionDormant != sleeping)
+                component.UpdateSpriteAfterUpdate = true;
+        }
+        if (!component.Seed.SelectedDormancy)
+            component.SelectionWakeAge = null;
+        component.SelectionDormant = sleeping;
+        // SCM-end
         var healthMod = _random.Next(1, 3) * HydroponicsSpeedMultiplier;
 
         // Make sure genetics are viable.
@@ -483,7 +528,7 @@ public sealed partial class PlantHolderSystem : EntitySystem
 
         // Prevents the plant from aging when lacking resources.
         // Limits the effect on aging so that when resources are added, the plant starts growing in a reasonable amount of time.
-        if (component.SkipAging < 10)
+        if (!sleeping && component.SkipAging < 10) // SCM
         {
             // Make sure the plant is not starving.
             if (component.NutritionLevel > 5)
@@ -511,10 +556,10 @@ public sealed partial class PlantHolderSystem : EntitySystem
                 component.UpdateSpriteAfterUpdate = true;
         }
 
-        var environment = _atmosphere.GetContainingMixture(uid, true, true) ?? GasMixture.SpaceGas;
+        var environment = existingEnvironment; // SCM
 
         component.MissingGas = 0;
-        if (component.Seed.ConsumeGasses.Count > 0)
+        if (!sleeping && component.Seed.ConsumeGasses.Count > 0) // SCM
         {
             foreach (var (gas, amount) in component.Seed.ConsumeGasses)
             {
@@ -535,41 +580,16 @@ public sealed partial class PlantHolderSystem : EntitySystem
             }
         }
 
-        // SeedPrototype pressure resistance.
-        var pressure = environment.Pressure;
-        if (pressure < component.Seed.LowPressureTolerance || pressure > component.Seed.HighPressureTolerance)
-        {
-            component.Health -= healthMod;
-            component.ImproperPressure = true;
-            if (component.DrawWarnings)
-                component.UpdateSpriteAfterUpdate = true;
-        }
-        else
-        {
-            component.ImproperPressure = false;
-        }
-
-        // SeedPrototype ideal temperature.
-        if (MathF.Abs(environment.Temperature - component.Seed.IdealHeat) > component.Seed.HeatTolerance)
-        {
-            component.Health -= healthMod;
-            component.ImproperHeat = true;
-            if (component.DrawWarnings)
-                component.UpdateSpriteAfterUpdate = true;
-        }
-        else
-        {
-            component.ImproperHeat = false;
-        }
+        ApplyAtmosphericStress(component, component.Seed, environment, healthMod, severeDue, sleeping); // SCM
 
         // Gas production.
         var exudeCount = component.Seed.ExudeGasses.Count;
-        if (exudeCount > 0)
+        if (!sleeping && exudeCount > 0) // SCM
         {
             foreach (var (gas, amount) in component.Seed.ExudeGasses)
             {
                 environment.AdjustMoles(gas,
-                    MathF.Max(1f, MathF.Round(amount * MathF.Round(component.Seed.Potency) / exudeCount)));
+                    MathF.Max(1f, MathF.Round(amount * MathF.Round(component.Seed.EffectivePotency) / exudeCount))); // SCM
             }
         }
 
@@ -614,7 +634,7 @@ public sealed partial class PlantHolderSystem : EntitySystem
                 component.UpdateSpriteAfterUpdate = true;
         }
 
-        if (component.Age > component.Seed.Lifespan)
+        if (component.Age > component.Seed.EffectiveLifespan) // SCM
         {
             component.Health -= _random.Next(3, 5) * HydroponicsSpeedMultiplier;
             if (component.DrawWarnings)
@@ -633,17 +653,24 @@ public sealed partial class PlantHolderSystem : EntitySystem
 
         CheckHealth(uid, component);
 
-        if (component.Harvest && component.Seed.HarvestRepeat == HarvestType.SelfHarvest)
+        if (!sleeping && !component.Dead && component.Harvest && component.Seed.EffectiveHarvestRepeat == HarvestType.SelfHarvest) // SCM
             AutoHarvest(uid, component);
 
         // If enough time has passed since the plant was harvested, we're ready to harvest again!
-        if (!component.Dead && component.Seed.ProductPrototypes.Count > 0)
+        if (!sleeping && !component.Dead && component.Seed.ProductPrototypes.Count > 0) // SCM
         {
-            if (component.Age > component.Seed.Production)
+            // SCM-start
+            var firstDelay = component.Seed.EffectiveFirstHarvestDelay;
+            var interval = component.LastProduce == 0 ? firstDelay : component.Seed.EffectiveProduction;
+            if (component.Age > firstDelay)
             {
-                if (component.Age - component.LastProduce > component.Seed.Production && !component.Harvest)
+                var maturedAfterWake = component.SelectionWakeAge is not { } wakeAge ||
+                    SelectionUnique.GrowthAge(component.Age, wakeAge) >= component.Seed.EffectiveMaturation;
+                if (component.Age - component.LastProduce > interval && maturedAfterWake && !component.Harvest)
+            // SCM-end
                 {
                     component.Harvest = true;
+                    component.SelectionWakeAge = null; // SCM
                     component.LastProduce = component.Age;
                 }
             }
@@ -670,7 +697,7 @@ public sealed partial class PlantHolderSystem : EntitySystem
             return;
 
         if (component.Seed != null)
-            component.Health = MathHelper.Clamp(component.Health, 0, component.Seed.Endurance);
+            component.Health = MathHelper.Clamp(component.Health, 0, component.Seed.EffectiveEndurance); // SCM
         else
         {
             component.Health = 0f;
@@ -698,6 +725,8 @@ public sealed partial class PlantHolderSystem : EntitySystem
 
         if (component.Harvest && !component.Dead)
         {
+            if (IsSelectionDormant(plantholder, component)) // SCM
+                return false; // SCM
             if (TryComp<HandsComponent>(user, out var hands))
             {
                 if (!_botany.CanHarvest(component.Seed, hands.ActiveHandEntity))
@@ -742,10 +771,11 @@ public sealed partial class PlantHolderSystem : EntitySystem
         if (!Resolve(uid, ref component))
             return;
 
-        if (component.Seed == null || !component.Harvest)
+        if (component.Seed == null || !component.Harvest || component.Dead || IsSelectionDormant(uid, component)) // SCM
             return;
 
-        _botany.AutoHarvest(component.Seed, Transform(uid).Coordinates);
+        _botany.AutoHarvest(component.Seed, Transform(uid).Coordinates,
+            component.Seed.SelectedSelfHarvest ? component.YieldMod : 1); // SCM
         AfterHarvest(uid, component);
     }
 
@@ -755,11 +785,12 @@ public sealed partial class PlantHolderSystem : EntitySystem
             return;
 
         component.Harvest = false;
+        component.SelectionWakeAge = null; // SCM
         component.LastProduce = component.Age;
 
         DoScream(uid, component.Seed);
 
-        if (component.Seed?.HarvestRepeat == HarvestType.NoRepeat)
+        if (component.Seed?.EffectiveHarvestRepeat == HarvestType.NoRepeat) // SCM
             RemovePlant(uid, component);
 
         CheckLevelSanity(uid, component);
@@ -783,6 +814,10 @@ public sealed partial class PlantHolderSystem : EntitySystem
             return;
 
         component.Dead = true;
+        component.OccupantRevision++; // SCM
+        component.HeatCulture = null; // SCM
+        component.SelectionDormant = false; // SCM
+        component.SelectionWakeAge = null; // SCM
         component.Harvest = false;
         component.MutationLevel = 0;
         component.YieldMod = 1;
@@ -804,6 +839,11 @@ public sealed partial class PlantHolderSystem : EntitySystem
         component.MutationMod = 1;
         component.PestLevel = 0;
         component.Seed = null;
+        component.OccupantRevision++; // SCM
+        component.NextAtmosphericStress = default; // SCM
+        component.HeatCulture = null; // SCM
+        component.SelectionDormant = false; // SCM
+        component.SelectionWakeAge = null; // SCM
         component.Dead = false;
         component.Age = 0;
         component.LastProduce = 0;
@@ -826,14 +866,16 @@ public sealed partial class PlantHolderSystem : EntitySystem
 
         if (amount > 0)
         {
-            if (component.Age < component.Seed.Maturation)
+            if (IsSelectionDormant(uid, component)) // SCM
+                return; // SCM
+            if (component.Age < component.Seed.EffectiveMaturation) // SCM
                 component.Age += amount;
             else if (!component.Harvest && component.Seed.Yield <= 0f)
                 component.LastProduce -= amount;
         }
         else
         {
-            if (component.Age < component.Seed.Maturation)
+            if (component.Age < component.Seed.EffectiveMaturation) // SCM
                 component.SkipAging++;
             else if (!component.Harvest && component.Seed.Yield <= 0f)
                 component.LastProduce += amount;
@@ -909,7 +951,7 @@ public sealed partial class PlantHolderSystem : EntitySystem
         {
             if (component.DrawWarnings)
             {
-                _appearance.SetData(uid, PlantHolderVisuals.HealthLight, component.Health <= component.Seed.Endurance / 2f);
+                _appearance.SetData(uid, PlantHolderVisuals.HealthLight, component.Health <= component.Seed.EffectiveEndurance / 2f); // SCM
             }
 
             if (component.Dead)
@@ -922,13 +964,14 @@ public sealed partial class PlantHolderSystem : EntitySystem
                 _appearance.SetData(uid, PlantHolderVisuals.PlantRsi, component.Seed.PlantRsi.ToString(), app);
                 _appearance.SetData(uid, PlantHolderVisuals.PlantState, "harvest", app);
             }
-            else if (component.Age < component.Seed.Maturation)
+            else if (SelectionGrowthAge(component) < component.Seed.EffectiveMaturation) // SCM
             {
                 var growthStage = GetCurrentGrowthStage((uid, component));
 
                 _appearance.SetData(uid, PlantHolderVisuals.PlantRsi, component.Seed.PlantRsi.ToString(), app);
                 _appearance.SetData(uid, PlantHolderVisuals.PlantState, $"stage-{growthStage}", app);
-                component.LastProduce = component.Age;
+                if (component.SelectionWakeAge == null) // SCM: do not postpone the post-wake harvest interval.
+                    component.LastProduce = component.Age;
             }
             else
             {

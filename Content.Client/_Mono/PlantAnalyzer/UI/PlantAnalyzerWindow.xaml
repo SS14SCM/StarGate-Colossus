@@ -18,14 +18,15 @@ SPDX-License-Identifier: AGPL-3.0-or-later AND MIT
         <PanelContainer StyleClasses="SCMConsoleSection" MinWidth="250" MaxWidth="250">
             <BoxContainer Orientation="Vertical" Margin="6" SeparationOverride="4" VerticalExpand="True">
                 <Label Name="PlantName" StyleClasses="SCMConsoleHeaderLabel" HorizontalAlignment="Center" ClipText="True" />
-                <BoxContainer HorizontalAlignment="Center" SetSize="64 64">
+                <!-- SCM: scan result sections are hidden until there is a result. -->
+                <BoxContainer Name="PlantPortrait" HorizontalAlignment="Center" SetSize="64 64">
                     <EntityPrototypeView Name="ProductView" Scale="2 2" SetSize="64 64" />
                     <SpriteView Name="PacketView" OverrideDirection="South" Scale="2 2" SetSize="64 64" Visible="False" />
                 </BoxContainer>
                 <Label Name="NoData" Text="{Loc 'plant-analyzer-window-no-seed-information-text'}" StyleClasses="SCMConsoleCaption" HorizontalAlignment="Center" />
 
                 <!-- Characteristics -->
-                <PanelContainer StyleClasses="SCMConsoleInset">
+                <PanelContainer Name="TraitsPanel" StyleClasses="SCMConsoleInset">
                     <BoxContainer Orientation="Vertical" Margin="8 6">
                         <Label Text="{Loc 'botany-ui-section-traits'}" StyleClasses="SCMConsoleHeaderLabel" Margin="0 0 0 4" />
                         <GridContainer Columns="3" HorizontalExpand="True">
@@ -61,7 +62,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later AND MIT
                 </PanelContainer>
 
                 <!-- Warnings -->
-                <PanelContainer StyleClasses="SCMConsoleInset" VerticalExpand="True">
+                <PanelContainer Name="WarningsPanel" StyleClasses="SCMConsoleInset" VerticalExpand="True">
                     <BoxContainer Orientation="Vertical" Margin="8 6">
                         <Label Text="{Loc 'botany-ui-section-warnings'}" StyleClasses="SCMConsoleHeaderLabel" Margin="0 0 0 4" />
                         <BoxContainer Name="Warnings" Orientation="Vertical" />
@@ -70,7 +71,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later AND MIT
             </BoxContainer>
         </PanelContainer>
 
-        <BoxContainer Orientation="Vertical" HorizontalExpand="True" SeparationOverride="4">
+        <BoxContainer Name="ScanDetails" Orientation="Vertical" HorizontalExpand="True" SeparationOverride="4">
 
             <!-- Plant status -->
             <PanelContainer Name="StatusPanel" StyleClasses="SCMConsoleInset">

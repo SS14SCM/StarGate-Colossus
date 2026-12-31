@@ -35,6 +35,11 @@ public sealed partial class PlantSpeciesChange : EntityEffect
         }
 
         plantholder.Seed = plantholder.Seed.SpeciesChange(protoSeed);
+        // SCM-start
+        plantholder.OccupantRevision++;
+        plantholder.SelectionDormant = false;
+        plantholder.SelectionWakeAge = null;
+        // SCM-end
     }
 
     protected override string? ReagentEffectGuidebookText(IPrototypeManager prototype, IEntitySystemManager entSys)

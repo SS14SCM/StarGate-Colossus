@@ -1,10 +1,9 @@
 - type: weightedRandomFillSolution
   id: RandomPickBotanyReagent
-  fills:
+  fills: # SCM: species-only botanical reagents are not random mutations.
   - quantity: 5
     weight: 0.5
     reagents:
-    - Omnizine
     - Nocturine
     - Lexorin
     - Honk
@@ -35,7 +34,6 @@
     - CogChamp
     - JuiceThatMakesYouWeh
     - Fresium
-    - Phlogiston
     - Fentanyl
   - quantity: 5
     weight: 2
@@ -88,7 +86,6 @@
     - Ash
     - SodiumCarbonate
     - SpaceDrugs
-    - MuteToxin
     - JuiceBerryPoison
     - Pilk
     - Posca

@@ -46,6 +46,11 @@ using Content.Shared.Damage;
 using Robust.Shared.Utility;
 using Content.Shared._NF.Kitchen.Components; // Frontier
 using Content.Shared.Chemistry.Reagent;
+// SCM-start
+using Content.Server.Botany.Components;
+using Content.Shared._SCM.Stacks;
+using Robust.Shared.Map;
+// SCM-end
 
 namespace Content.Server.Kitchen.EntitySystems
 {
@@ -229,6 +234,56 @@ namespace Content.Server.Kitchen.EntitySystems
                 }
             }
         }
+
+        // SCM-start
+        private bool TryCookProducePortion(MicrowaveComponent microwave, FoodRecipePrototype recipe, EntityCoordinates coordinates)
+        {
+            // Copy one unit, not the whole stack. Do not award unpaid portions if an ingredient left during cooking.
+            if (recipe.ResultCount != 1 || recipe.IngredientsReagents.Count != 0 || recipe.IngredientsSolids.Count != 1)
+                return false;
+
+            var (ingredient, count) = recipe.IngredientsSolids.Single();
+            if (count != 1)
+                return false;
+
+            foreach (var item in microwave.Storage.ContainedEntities)
+            {
+                if (TerminatingOrDeleted(item) || MetaData(item).EntityPrototype?.ID != ingredient.Id
+                    || !HasComp<ProduceComponent>(item)
+                    || !_solutionContainer.TryGetSolution(item, "food", out _, out var input))
+                    continue;
+
+                // UnitStack stores one unit's mixture; bulk reagent stacks may represent the entire pile.
+                if (TryComp<StackComponent>(item, out var stack) && (stack.Count <= 0 || !HasComp<UnitStackComponent>(item)))
+                    continue;
+
+                var result = SpawnAttachedTo(recipe.Result, coordinates);
+                if (!_solutionContainer.TryGetSolution(result, "food", out var resultSolution, out var output))
+                {
+                    Del(result);
+                    return false;
+                }
+
+                // Both the contents and the remaining room for condiments belong to this particular unit.
+                output.MaxVolume = input.MaxVolume;
+                output.SetContents(input.Contents);
+                output.Temperature = input.Temperature;
+                if (stack is { Count: > 1 })
+                    _stack.Use(item, 1, stack);
+                else
+                {
+                    _container.Remove(item, microwave.Storage);
+                    Del(item);
+                }
+
+                // The same mixture hasn't been mixed again.
+                _solutionContainer.UpdateChemicals(resultSolution.Value, needsReactionsProcessing: false);
+                return true;
+            }
+
+            return false;
+        }
+        // SCM-end
 
         private void SubtractContents(MicrowaveComponent component, FoodRecipePrototype recipe)
         {
@@ -759,6 +814,16 @@ namespace Content.Server.Kitchen.EntitySystems
                     var coords = Transform(uid).Coordinates;
                     for (var i = 0; i < active.PortionedRecipe.Item2; i++)
                     {
+                        // SCM-start
+                        if (active.PortionedRecipe.Item1.PreserveProduceSolution)
+                        {
+                            if (!TryCookProducePortion(microwave, active.PortionedRecipe.Item1, coords))
+                                break;
+
+                            continue;
+                        }
+                        // SCM-end
+
                         SubtractContents(microwave, active.PortionedRecipe.Item1);
                         // Frontier: ResultCount - support multiple results per recipe
                         for (var r = 0; r < active.PortionedRecipe.Item1.ResultCount; r++)

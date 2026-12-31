@@ -188,7 +188,7 @@ public sealed partial class PlantAnalyzerSystem : EntitySystem
             IsTray = tray,
             SeedName = seed.DisplayName,
             ProductPrototype = seed.ProductPrototypes.Count > 0 ? seed.ProductPrototypes[0].Id : null,
-            HarvestType = seed.HarvestRepeat switch
+            HarvestType = seed.EffectiveHarvestRepeat switch // SCM
             {
                 HarvestType.Repeat => AnalyzerHarvestType.Repeat,
                 HarvestType.NoRepeat => AnalyzerHarvestType.NoRepeat,
@@ -196,12 +196,12 @@ public sealed partial class PlantAnalyzerSystem : EntitySystem
                 _ => AnalyzerHarvestType.Unknown
             },
             GrowthStages = seed.GrowthStages,
-            Endurance = seed.Endurance,
-            Yield = seed.Yield,
-            Lifespan = seed.Lifespan,
-            Maturation = seed.Maturation,
-            Production = seed.Production,
-            Potency = seed.Potency,
+            Endurance = seed.EffectiveEndurance, // SCM
+            Yield = seed.EffectiveYield, // SCM
+            Lifespan = seed.EffectiveLifespan, // SCM
+            Maturation = seed.EffectiveMaturation, // SCM
+            Production = seed.EffectiveProduction, // SCM
+            Potency = seed.EffectivePotency, // SCM
             IdealHeat = seed.IdealHeat,
             HeatTolerance = seed.HeatTolerance,
             LowPressureTolerance = seed.LowPressureTolerance,
@@ -222,14 +222,10 @@ public sealed partial class PlantAnalyzerSystem : EntitySystem
         };
 
         // Same amounts as BotanySystem.ProduceGrown puts into one fruit.
-        foreach (var (reagent, quantity) in seed.Chemicals)
-        {
-            float amount = quantity.Min;
-            if (quantity.PotencyDivisor > 0 && seed.Potency > 0)
-                amount += seed.Potency / quantity.PotencyDivisor;
-            amount = MathHelper.Clamp(amount, quantity.Min, quantity.Max);
-            state.Chemicals.Add(new BotanyReagentEntry(reagent, amount));
-        }
+        // SCM-start
+        foreach (var (reagent, amount) in BotanySystem.GetProduceChemistry(seed))
+            state.Chemicals.Add(new BotanyReagentEntry(reagent, amount.Float()));
+        // SCM-end
 
         if (FindSpecies(seed) is { } species)
         {
@@ -245,14 +241,14 @@ public sealed partial class PlantAnalyzerSystem : EntitySystem
         if (tray && TryComp<PlantHolderComponent>(target, out var holder))
         {
             state.Age = holder.Age;
-            state.GrowthStage = seed.Maturation > 0
-                ? Math.Clamp((int) (holder.Age * seed.GrowthStages / seed.Maturation), 1, seed.GrowthStages)
-                : seed.GrowthStages;
+            state.GrowthStage = PlantHolderSystem.GetSelectionGrowthStage(holder); // SCM
             state.Health = holder.Health;
             state.Dead = holder.Dead;
             state.ReadyForHarvest = holder.Harvest;
             // PlantHolderSystem marks the harvest once the age is past both the production time and the last harvest.
-            state.NextHarvestAge = (int) MathF.Max(seed.Production, holder.LastProduce + seed.Production) + 1;
+            // SCM-start
+            state.NextHarvestAge = PlantHolderSystem.PredictNextHarvestAge(holder);
+            // SCM-end
             state.MutationLevel = holder.MutationLevel;
             state.MutationMod = holder.MutationMod;
             state.Warnings = _trayUi.GetPlantWarnings(holder).ToArray();

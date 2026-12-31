@@ -18,7 +18,7 @@ public sealed partial class PlantMutateChemicals : EntityEffect
     {
         var plantholder = args.EntityManager.GetComponent<PlantHolderComponent>(args.TargetEntity);
 
-        if (plantholder.Seed == null)
+        if (plantholder.Seed == null || plantholder.Seed.SynthesisCurve != null) // SCM
             return;
 
         var random = IoCManager.Resolve<IRobustRandom>();
@@ -31,6 +31,9 @@ public sealed partial class PlantMutateChemicals : EntityEffect
         {
             var pick = random.Pick<RandomFillSolution>(randomChems);
             var chemicalId = random.Pick(pick.Reagents);
+            if (MutationSystem.IsSpeciesOnlyChemical(chemicalId.Id)) // SCM
+                return; // SCM: even a custom mutation pool may not invent species chemistry.
+
             var amount = random.Next(1, (int)pick.Quantity);
             var seedChemQuantity = new SeedChemQuantity();
             if (chemicals.ContainsKey(chemicalId))

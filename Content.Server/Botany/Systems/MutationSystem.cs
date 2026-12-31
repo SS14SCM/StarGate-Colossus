@@ -61,7 +61,10 @@ public sealed partial class MutationSystem : EntitySystem
     {
         SeedData result = b.Clone();
 
-        CrossChemicals(ref result.Chemicals, a.Chemicals);
+        // SCM-start
+        if (a.SynthesisCurve == null && b.SynthesisCurve == null)
+            CrossChemicals(ref result.Chemicals, a.Chemicals);
+        // SCM-end
 
         CrossFloat(ref result.NutrientConsumption, a.NutrientConsumption);
         CrossFloat(ref result.WaterConsumption, a.WaterConsumption);
@@ -116,6 +119,9 @@ public sealed partial class MutationSystem : EntitySystem
         // Go through chemicals from the pollen in swab
         foreach (var otherChem in other)
         {
+            if (IsSpeciesOnlyChemical(otherChem.Key)) // SCM
+                continue; // SCM: a pollen sample cannot carry or change this reagent.
+
             // if both have same chemical, randomly pick potency ratio from the two.
             if (val.ContainsKey(otherChem.Key))
             {
@@ -136,7 +142,7 @@ public sealed partial class MutationSystem : EntitySystem
         // if the target plant has chemical that the pollen in swab does not, 50% chance to remove it.
         foreach (var thisChem in val)
         {
-            if (!other.ContainsKey(thisChem.Key))
+            if (!IsSpeciesOnlyChemical(thisChem.Key) && !other.ContainsKey(thisChem.Key)) // SCM
             {
                 if (Random(0.5f))
                 {

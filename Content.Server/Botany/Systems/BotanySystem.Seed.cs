@@ -86,10 +86,42 @@ public sealed partial class BotanySystem : EntitySystem
         {
             var name = Loc.GetString(seed.DisplayName);
             args.PushMarkup(Loc.GetString($"seed-component-description", ("seedName", name)));
-            args.PushMarkup(Loc.GetString($"seed-component-plant-yield-text", ("seedYield", seed.Yield)));
-            args.PushMarkup(Loc.GetString($"seed-component-plant-potency-text", ("seedPotency", seed.Potency)));
+            args.PushMarkup(Loc.GetString($"seed-component-plant-yield-text", ("seedYield", seed.EffectiveYield))); // SCM
+            args.PushMarkup(Loc.GetString($"seed-component-plant-potency-text", ("seedPotency", seed.EffectivePotency))); // SCM
         }
     }
+
+    // SCM-start
+    public void ClearRoundSelection()
+    {
+        foreach (var holder in EntityQuery<PlantHolderComponent>(true))
+        {
+            holder.SelectionDormant = false;
+            holder.SelectionWakeAge = null;
+            if (holder.Seed is { SelectionProgress: not null } seed)
+                seed.SetSelectionProgress(null);
+        }
+        foreach (var packet in EntityQuery<SeedComponent>(true))
+            if (packet.Seed is { SelectionProgress: not null } seed)
+                seed.SetSelectionProgress(null);
+        foreach (var produce in EntityQuery<ProduceComponent>(true))
+            if (produce.Seed is { SelectionProgress: not null } seed)
+                seed.SetSelectionProgress(null);
+        foreach (var swab in EntityQuery<BotanySwabComponent>(true))
+            if (swab.SeedData is { SelectionProgress: not null } seed)
+                seed.SetSelectionProgress(null);
+    }
+    // SCM-end
+
+    // SCM-start
+    // A packet or pollen sample can outlive the source plant. Mark all issued snapshots as shared
+    // so the normal EnsureUniqueSeed path clones the next time a living plant is changed.
+    public static void MarkSeedShared(SeedData? seed)
+    {
+        if (seed != null)
+            seed.Unique = false;
+    }
+    // SCM-end
 
     #region SeedPrototype prototype stuff
 
@@ -100,6 +132,7 @@ public sealed partial class BotanySystem : EntitySystem
     {
         var seed = SpawnAtPosition(proto.PacketPrototype, coords); // Frontier: Spawn<SpawnAtPosition
         var seedComp = EnsureComp<SeedComponent>(seed);
+        MarkSeedShared(proto); // SCM
         seedComp.Seed = proto;
         seedComp.HealthOverride = healthOverride;
 
@@ -124,7 +157,7 @@ public sealed partial class BotanySystem : EntitySystem
 
     public IEnumerable<EntityUid> Harvest(SeedData proto, EntityUid user, int yieldMod = 1)
     {
-        if (proto.ProductPrototypes.Count == 0 || proto.Yield <= 0)
+        if (proto.ProductPrototypes.Count == 0 || proto.EffectiveYield <= 0) // SCM
         {
             _popupSystem.PopupCursor(Loc.GetString("botany-harvest-fail-message"), user, PopupType.Medium);
             return Enumerable.Empty<EntityUid>();
@@ -138,19 +171,19 @@ public sealed partial class BotanySystem : EntitySystem
     public IEnumerable<EntityUid> GenerateProduct(SeedData proto, EntityCoordinates position, int yieldMod = 1)
     {
         var totalYield = 0;
-        if (proto.Yield > -1)
+        if (proto.EffectiveYield > -1) // SCM
         {
             if (yieldMod < 0)
-                totalYield = proto.Yield;
+                totalYield = proto.EffectiveYield; // SCM
             else
-                totalYield = proto.Yield * yieldMod;
+                totalYield = proto.EffectiveYield * yieldMod; // SCM
 
             totalYield = Math.Max(1, totalYield);
         }
 
         var products = new List<EntityUid>();
 
-        if (totalYield > 1 || proto.HarvestRepeat != HarvestType.NoRepeat)
+        if (totalYield > 1 || proto.EffectiveHarvestRepeat != HarvestType.NoRepeat) // SCM
             proto.Unique = false;
 
         for (var i = 0; i < totalYield; i++)
@@ -166,7 +199,7 @@ public sealed partial class BotanySystem : EntitySystem
             produce.Seed = proto;
             ProduceGrown(entity, produce);
 
-            _appearance.SetData(entity, ProduceVisuals.Potency, proto.Potency);
+            _appearance.SetData(entity, ProduceVisuals.Potency, proto.EffectivePotency); // SCM
 
             if (proto.Mysterious)
             {

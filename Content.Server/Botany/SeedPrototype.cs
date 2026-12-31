@@ -1,4 +1,6 @@
 using Content.Server.Botany.Components;
+using Content.Server._SCM.Botany; // SCM
+using Content.Shared._SCM.Botany.Selection; // SCM
 using Content.Server.Botany.Systems;
 using Content.Server._Mono.Botany.PlantAnalyzer;
 using Content.Shared.Atmos;
@@ -80,7 +82,7 @@ public partial struct SeedChemQuantity
 
 // TODO reduce the number of friends to a reasonable level. Requires ECS-ing things like plant holder component.
 [Virtual, DataDefinition]
-[Access(typeof(BotanySystem), typeof(PlantHolderSystem), typeof(SeedExtractorSystem), typeof(PlantHolderComponent), typeof(EntityEffect), typeof(MutationSystem), typeof(PlantAnalyzerSystem))]
+[Access(typeof(BotanySystem), typeof(PlantHolderSystem), typeof(SeedExtractorSystem), typeof(PlantHolderComponent), typeof(EntityEffect), typeof(MutationSystem), typeof(PlantAnalyzerSystem), typeof(LocalPlantSelectorSystem))] // SCM
 public partial class SeedData
 {
     #region Tracking
@@ -174,6 +176,70 @@ public partial class SeedData
     [DataField] public float Endurance = 100f;
 
     [DataField] public int Yield;
+    // SCM-start
+    [DataField] public string? SpeciesPrototypeId;
+    public string? SpeciesId => this is SeedPrototype prototype ? prototype.ID : SpeciesPrototypeId;
+
+    // Round-scoped runtime state, deliberately not a DataField: saved seeds cannot carry a previous round's tree.
+    public SelectionProgress? SelectionProgress { get; private set; }
+    public SelectionSynthesisCurve? SynthesisCurve { get; private set; }
+    public bool SelectedDormancy { get; private set; }
+    public bool SelectedSelfHarvest { get; private set; }
+    public HarvestType EffectiveHarvestRepeat => SelectedSelfHarvest ? HarvestType.SelfHarvest : HarvestRepeat;
+    private int _selectedYield, _selectedEndurance, _selectedLifespan, _selectedMaturation, _selectedProduction, _selectedPotency;
+
+    public int EffectiveYield => Yield > 0 ? (int) Math.Min(int.MaxValue, (long) Yield + _selectedYield) : Yield;
+    public float EffectiveEndurance => Endurance + _selectedEndurance;
+    public float EffectiveLifespan => Lifespan + _selectedLifespan;
+    public float EffectiveMaturation => Maturation > 0 && _selectedMaturation != 0 ? MathF.Max(1f, Maturation + _selectedMaturation) : Maturation;
+    public float EffectiveProduction => Production > 0 && _selectedProduction != 0 ? MathF.Max(1f, Production + _selectedProduction) : Production;
+    // Stock readiness uses Production for the first harvest. A purchased maturation reduction advances that
+    // initial gate only; thereafter Production remains the harvesting interval.
+    public float EffectiveFirstHarvestDelay
+    {
+        get
+        {
+            var reduction = MathF.Min(0f, EffectiveMaturation - Maturation);
+            return reduction < 0 && EffectiveProduction > 0
+                ? MathF.Max(1f, EffectiveProduction + reduction)
+                : EffectiveProduction;
+        }
+    }
+    public float EffectivePotency => Potency + _selectedPotency;
+
+    public void SetSelectionProgress(SelectionProgress? progress, SelectionSynthesisCurve? curve = null)
+    {
+        if (progress != null && !string.Equals(SpeciesId, progress.Map.Key.SpeciesId, StringComparison.Ordinal))
+            throw new ArgumentException("Selection belongs to another species.", nameof(progress));
+
+        if (SelectionUnique.Has(progress, SelectionTrait.SelectiveSynthesis) != (curve != null))
+            throw new ArgumentException("Synthesis requires a frozen, species-bound recipe.", nameof(curve));
+
+        SelectionProgress = progress;
+        SynthesisCurve = curve;
+        SelectedDormancy = SelectionUnique.Has(progress, SelectionTrait.Dormancy);
+        SelectedSelfHarvest = SelectionUnique.Has(progress, SelectionTrait.SelfHarvest);
+        _selectedYield = _selectedEndurance = _selectedLifespan = _selectedMaturation = _selectedProduction = _selectedPotency = 0;
+        if (progress == null)
+            return;
+
+        foreach (var node in progress.Map.Nodes)
+        {
+            if (!progress.Owns(node.Id))
+                continue;
+            var delta = SelectionEffectDelta.ForNode(node);
+            switch (node.Trait)
+            {
+                case SelectionTrait.Yield: _selectedYield += delta; break;
+                case SelectionTrait.Endurance: _selectedEndurance += delta; break;
+                case SelectionTrait.Lifespan: _selectedLifespan += delta; break;
+                case SelectionTrait.Maturation: _selectedMaturation += delta; break;
+                case SelectionTrait.Production: _selectedProduction += delta; break;
+                case SelectionTrait.Potency: _selectedPotency += delta; break;
+            }
+        }
+    }
+    // SCM-end
     [DataField] public float Lifespan;
     [DataField] public float Maturation;
     [DataField] public float Production;
@@ -273,6 +339,7 @@ public partial class SeedData
         {
             Name = Name,
             Noun = Noun,
+            PacketName = PacketName, // SCM
             DisplayName = DisplayName,
             Mysterious = Mysterious,
 
@@ -294,9 +361,11 @@ public partial class SeedData
             HighPressureTolerance = HighPressureTolerance,
             PestTolerance = PestTolerance,
             WeedTolerance = WeedTolerance,
+            WeedHighLevelThreshold = WeedHighLevelThreshold, // SCM
 
             Endurance = Endurance,
             Yield = Yield,
+            SpeciesPrototypeId = SpeciesId, // SCM
             Lifespan = Lifespan,
             Maturation = Maturation,
             Production = Production,
@@ -315,7 +384,9 @@ public partial class SeedData
             PlantRsi = PlantRsi,
             PlantIconState = PlantIconState,
             CanScream = CanScream,
+            ScreamSound = ScreamSound, // SCM
             TurnIntoKudzu = TurnIntoKudzu,
+            KudzuPrototype = KudzuPrototype, // SCM
             SplatPrototype = SplatPrototype,
             Mutations = new List<RandomPlantMutation>(),
 
@@ -324,6 +395,7 @@ public partial class SeedData
         };
 
         newSeed.Mutations.AddRange(Mutations);
+        newSeed.SetSelectionProgress(SelectionProgress, SynthesisCurve); // SCM
         return newSeed;
     }
 
@@ -338,13 +410,14 @@ public partial class SeedData
             Name = other.Name,
             Noun = other.Noun,
             DisplayName = other.DisplayName,
+            SpeciesPrototypeId = other.SpeciesId, // SCM
             Mysterious = other.Mysterious,
 
             PacketPrototype = other.PacketPrototype,
             ProductPrototypes = new List<EntProtoId>(other.ProductPrototypes),
             MutationPrototypes = new List<ProtoId<SeedPrototype>>(other.MutationPrototypes),
 
-            Chemicals = new Dictionary<string, SeedChemQuantity>(Chemicals),
+            Chemicals = new Dictionary<string, SeedChemQuantity>(SynthesisCurve == null ? Chemicals : other.Chemicals), // SCM
             ConsumeGasses = new Dictionary<Gas, float>(ConsumeGasses),
             ExudeGasses = new Dictionary<Gas, float>(ExudeGasses),
 
