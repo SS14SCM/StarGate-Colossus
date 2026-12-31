@@ -78,6 +78,29 @@ public partial struct SeedChemQuantity
     /// Inherent chemical is one that is NOT result of mutation or crossbreeding. These chemicals are removed if species mutation is executed.
     /// </summary>
     [DataField("Inherent")] public bool Inherent = true;
+
+    // SCM-start
+    // Keep an original quantity baseline in the genotype so repeated mutation, cloning and
+    // crossbreeding cannot restart the allowed increase budget.
+    [DataField] public bool MutationBaselineSet;
+    [DataField] public int MutationBaselineMin;
+    [DataField] public int MutationBaselineMax;
+    [DataField] public int MutationBaselineDivisor;
+
+    internal readonly bool HasSameMutationBaseline(SeedChemQuantity other)
+    {
+        if (Inherent != other.Inherent)
+            return false;
+        if (!MutationBaselineSet && !other.MutationBaselineSet)
+            return true;
+        return (MutationBaselineSet ? MutationBaselineMin : Min) ==
+               (other.MutationBaselineSet ? other.MutationBaselineMin : other.Min) &&
+               (MutationBaselineSet ? MutationBaselineMax : Max) ==
+               (other.MutationBaselineSet ? other.MutationBaselineMax : other.Max) &&
+               (MutationBaselineSet ? MutationBaselineDivisor : PotencyDivisor) ==
+               (other.MutationBaselineSet ? other.MutationBaselineDivisor : other.PotencyDivisor);
+    }
+    // SCM-end
 }
 
 // TODO reduce the number of friends to a reasonable level. Requires ECS-ing things like plant holder component.

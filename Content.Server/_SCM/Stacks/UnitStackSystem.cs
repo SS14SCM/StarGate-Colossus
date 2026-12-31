@@ -320,6 +320,7 @@ public sealed partial class UnitStackSystem : EntitySystem
                 || quantity.Min != other.Min
                 || quantity.Max != other.Max
                 || quantity.PotencyDivisor != other.PotencyDivisor
+                || !quantity.HasSameMutationBaseline(other) // SCM
                 || selectedA != null && quantity.Inherent != other.Inherent) // SCM
                 return false;
         }

@@ -116,6 +116,7 @@ public sealed partial class MutationSystem : EntitySystem
 
     private void CrossChemicals(ref Dictionary<string, SeedChemQuantity> val, Dictionary<string, SeedChemQuantity> other)
     {
+        var waste = PlantChemistryMutationRules.GetWasteReagents(_prototypeManager); // SCM
         // Go through chemicals from the pollen in swab
         foreach (var otherChem in other)
         {
@@ -123,10 +124,16 @@ public sealed partial class MutationSystem : EntitySystem
                 continue; // SCM: a pollen sample cannot carry or change this reagent.
 
             // if both have same chemical, randomly pick potency ratio from the two.
-            if (val.ContainsKey(otherChem.Key))
+            // SCM-start
+            if (val.TryGetValue(otherChem.Key, out var value))
             {
-                val[otherChem.Key] = Random(0.5f) ? otherChem.Value : val[otherChem.Key];
+                var inherited = Random(0.5f) ? otherChem.Value : value;
+                // The amount may come from the pollen, but native/acquired status belongs to the recipient.
+                inherited.Inherent = value.Inherent;
+                val[otherChem.Key] = waste.Contains(otherChem.Key)
+                    ? PlantChemistryMutationRules.KeepAcquiredWastePositive(inherited) : inherited;
             }
+            // SCM-end
             // if target plant doesn't have this chemical, has 50% chance to add it.
             else
             {
@@ -134,6 +141,10 @@ public sealed partial class MutationSystem : EntitySystem
                 {
                     var fixedChem = otherChem.Value;
                     fixedChem.Inherent = false;
+                    // SCM-start
+                    if (waste.Contains(otherChem.Key))
+                        fixedChem = PlantChemistryMutationRules.KeepAcquiredWastePositive(fixedChem);
+                    // SCM-end
                     val.Add(otherChem.Key, fixedChem);
                 }
             }

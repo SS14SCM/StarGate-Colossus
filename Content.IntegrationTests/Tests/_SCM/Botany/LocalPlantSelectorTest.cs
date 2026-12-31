@@ -9,6 +9,7 @@ using Content.Server.Botany.Components;
 using Content.Server.Botany.Systems;
 using Content.Server._SCM.Botany;
 using Content.Server.Lathe;
+using Content.Server.EntityEffects.Effects;
 using Content.Server.EntityEffects.Effects.PlantMetabolism;
 using Content.Shared.EntityEffects;
 using Content.Server.Research.Systems;
@@ -732,6 +733,17 @@ public sealed class LocalPlantSelectorTest : InteractionTest
             Assert.That(bank["Primatine"], Is.EqualTo(new BigInteger(100)));
             Assert.That(bank["Cryoxadone"], Is.EqualTo(BigInteger.Zero));
             Assert.That(seed.SynthesisCurve!.Selected, Is.EqualTo("Nutriment"));
+            var frozenCurve = seed.SynthesisCurve;
+            var rawRecipe = seed.Chemicals.ToDictionary(pair => pair.Key, pair => pair.Value);
+            var effects = new EntityEffectBaseArgs(tray, SEntMan);
+            foreach (var mode in new[] { PlantChemistryMutationMode.AddWaste, PlantChemistryMutationMode.AdjustExisting })
+            {
+                var mutation = new PlantMutateChemicals { Mode = mode };
+                for (var trial = 0; trial < 16; trial++)
+                    mutation.Effect(effects);
+            }
+            Assert.That(seed.Chemicals, Is.EquivalentTo(rawRecipe));
+            Assert.That(seed.SynthesisCurve, Is.SameAs(frozenCurve));
             var normal = ProtoMan.Index<SeedPrototype>(Tomato);
             var donor = mutations.Cross(seed, normal);
             Assert.That(donor.SynthesisCurve, Is.Null);
