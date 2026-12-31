@@ -1,5 +1,6 @@
 using System.Linq;
 using Content.Shared.Chemistry.Reagent;
+using Content.Shared.FixedPoint;
 using Content.Shared.Random;
 using Robust.Shared.Prototypes;
 
@@ -9,9 +10,10 @@ public enum PlantChemistryMutationMode : byte
 {
     AddWaste,
     AdjustExisting,
+    FoodMin,
 }
 
-/// <summary>Local integer-quantity adaptation of the Lagoon RC73 chemical mutation rules.</summary>
+/// <summary>Lagoon RC73 fractional chemical mutation rules with a positive acquired-waste/species floor.</summary>
 public static class PlantChemistryMutationRules
 {
     private static readonly ProtoId<WeightedRandomFillSolutionPrototype> WastePool = "RandomPickBotanyReagent";
@@ -26,6 +28,10 @@ public static class PlantChemistryMutationRules
             .Where(id => !MutationSystem.IsSpeciesOnlyChemical(id))
             .ToArray();
 
+    // The donor's 2^-48 probability is three independent exact 16-bit rolls.
+    public static bool RareDeletion(Func<int, int> pick) =>
+        pick(65536) == 0 && pick(65536) == 0 && pick(65536) == 0;
+
     public static SeedChemQuantity KeepAcquiredWastePositive(SeedChemQuantity quantity)
     {
         if (quantity.Inherent || quantity.Min >= 1 && quantity.Max >= quantity.Min)
@@ -33,8 +39,8 @@ public static class PlantChemistryMutationRules
 
         // Preserve the donor's hereditary baseline before normalizing a legal zero-output native donor.
         var q = WithBaseline(quantity);
-        q.Min = Math.Max(1, q.Min);
-        q.Max = Math.Max(q.Min, q.Max);
+        q.Min = FixedPoint2.Max(FixedPoint2.New(1), q.Min);
+        q.Max = FixedPoint2.Max(q.Min, q.Max);
         return q;
     }
 
@@ -61,42 +67,57 @@ public static class PlantChemistryMutationRules
         return value;
     }
 
-    public static SeedChemQuantity Adjust(SeedChemQuantity value, int field, bool increase, bool keepPositiveMinimum)
+    public static SeedChemQuantity Adjust(SeedChemQuantity value, int field, bool increase, bool acquiredWaste)
     {
-        if (value.Min < 0 || value.Max < value.Min || value.PotencyDivisor < 0)
+        if (value.Min < FixedPoint2.Zero || value.Max < value.Min ||
+            !float.IsFinite(value.PotencyDivisor) || value.PotencyDivisor < 0f)
             return value;
 
         var q = WithBaseline(value);
-        var floor = keepPositiveMinimum ? 1 : 0;
-        // Legacy recipes use integer Min/Max, unlike Lagoon's fractional amounts.
-        // Keep acquired trash and positive native species-only reagents at least one unit.
-        // Unlike Lagoon, a local species with a positive baseline cannot mutate its output to zero.
-        q.Max = Math.Max(q.Max, floor);
-        q.Min = Math.Max(q.Min, floor);
+        // Preserve the approved one-unit minimum of acquired garbage and the original
+        // positive species guarantee. Fractional native sources such as Ichor keep .5.
+        var floor = acquiredWaste ? FixedPoint2.New(1) : FixedPoint2.Zero;
+        if (value.SpeciesOnly && q.MutationBaselineMin > FixedPoint2.Zero)
+            floor = FixedPoint2.Max(floor, FixedPoint2.Min(FixedPoint2.New(1), q.MutationBaselineMin));
+        q.Max = FixedPoint2.Max(q.Max, floor);
+        q.Min = FixedPoint2.Max(q.Min, floor);
 
+        var direction = increase ? 1 : -1;
         switch (field)
         {
             case 0:
-                var minCap = Math.Min((long) q.Max, (long) q.MutationBaselineMin + 1);
-                q.Min = (int) (increase
-                    ? Math.Max(q.Min, Math.Min((long) q.Min + 1, minCap))
-                    : Math.Max(floor, (long) q.Min - 1));
+                var minCap = Math.Min((long) q.Max.Value, (long) q.MutationBaselineMin.Value + 100);
+                q.Min = FixedPoint2.FromCents((int) (increase
+                    ? Math.Max(q.Min.Value, Math.Min((long) q.Min.Value + 50, minCap))
+                    : Math.Max(floor.Value, (long) q.Min.Value - 50)));
                 break;
             case 1:
-                var maxCap = Math.Max((long) q.Min, Math.Min(int.MaxValue, (long) q.MutationBaselineMax + 2));
-                q.Max = (int) (increase
-                    ? Math.Max(q.Max, Math.Min((long) q.Max + 1, maxCap))
-                    : Math.Max(q.Min, (long) q.Max - 1));
+                var maxCap = Math.Max((long) q.Min.Value, Math.Min(int.MaxValue, (long) q.MutationBaselineMax.Value + 200));
+                q.Max = FixedPoint2.FromCents((int) (increase
+                    ? Math.Max(q.Max.Value, Math.Min((long) q.Max.Value + 100, maxCap))
+                    : Math.Max(q.Min.Value, (long) q.Max.Value - 100)));
                 break;
             case 2:
-                if (q.MutationBaselineDivisor > 0)
+                if (q.MutationBaselineDivisor > 0f && float.IsFinite(q.MutationBaselineDivisor))
                 {
-                    var step = Math.Max(1L, (long) Math.Round(q.MutationBaselineDivisor * 0.1d));
-                    var direction = increase ? 1 : -1;
-                    q.PotencyDivisor = (int) Math.Clamp(q.PotencyDivisor + direction * step, step, int.MaxValue);
+                    var step = q.MutationBaselineDivisor * 0.1d;
+                    q.PotencyDivisor = (float) Math.Clamp(q.PotencyDivisor + direction * step,
+                        Math.Max(float.Epsilon, step), float.MaxValue);
                 }
                 break;
         }
+        // Struct assignment preserves SpeciesOnly and the anonymous synthesis terms/reference divisor.
+        return q;
+    }
+
+    public static bool IsFood(string reagent) => reagent is "Nutriment" or "Vitamin" or "Protein";
+
+    public static SeedChemQuantity ImproveFoodMinimum(SeedChemQuantity value)
+    {
+        if (value.Min < FixedPoint2.Zero || value.Max <= value.Min)
+            return value;
+        var q = WithBaseline(value);
+        q.Min = FixedPoint2.FromCents((int) Math.Min(q.Max.Value, (long) q.Min.Value + 100));
         return q;
     }
 }

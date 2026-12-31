@@ -1,3 +1,6 @@
+using Content.Server.Nutrition.Components; // SCM
+using Content.Server._SCM.Botany; // SCM
+using Content.Server.Nutrition.EntitySystems; // SCM
 using System.Linq;
 using Content.Server.Administration.Logs;
 using Content.Server.Construction.Components;
@@ -29,6 +32,8 @@ namespace Content.Server.Construction
         [Dependency] private IRuntimeLog _runtimeLog = default!;
 #endif
 
+        private const string MealIngredientSlot = "construction-meal-ingredient"; // SCM
+        [Dependency] private SCMFoodFreshnessSystem _freshness = default!; // SCM
         private readonly Queue<EntityUid> _constructionUpdateQueue = new();
         private readonly HashSet<EntityUid> _queuedUpdates = new();
 
@@ -58,6 +63,9 @@ namespace Content.Server.Construction
 
             if (!Resolve(uid, ref construction))
                 return HandleResult.False;
+
+            if (!validation && HasComp<FoodComponent>(uid) && !_freshness.CanUseIngredient(uid)) // SCM
+                return HandleResult.False; // SCM
 
             // If the state machine is in an invalid state (not on a valid node) we can't do anything, ever.
             if (GetCurrentNode(uid, construction) is not {} node)
@@ -308,6 +316,19 @@ namespace Content.Server.Construction
 #endif
                         return HandleResult.DoAfter;
                     }
+
+                    // SCM-start: only a final explicitly marked real food insertion.
+                    if (insertStep.PrepareMeal)
+                    {
+                        if (insertStep != edge.Steps[^1] || !string.IsNullOrEmpty(insertStep.Store) ||
+                            !_freshness.CanUseIngredient(insert) ||
+                            !EntityManager.System<FoodProcessChemistrySystem>().HasIngredientSolutions(uid, insert))
+                            return HandleResult.False;
+                        EntityManager.System<Content.Server._SCM.Stacks.UnitStackSystem>().DetachRest(insert);
+                        var slot = _container.EnsureContainer<ContainerSlot>(uid, MealIngredientSlot);
+                        return _container.Insert(insert, slot) ? HandleResult.True : HandleResult.False;
+                    }
+                    // SCM-end
 
                     // Material steps, which use stacks, are handled specially. Instead of inserting the whole item,
                     // we split the stack in two and insert the split stack.

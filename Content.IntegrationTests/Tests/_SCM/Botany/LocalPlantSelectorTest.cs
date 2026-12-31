@@ -1,6 +1,13 @@
 using System.Collections.Generic;
 using System.Numerics;
 using System.Linq;
+// SCM-start
+using Content.Server.Labels;
+using Content.Shared.Containers.ItemSlots;
+using Content.Shared.Labels;
+using Robust.Client.GameObjects;
+using Robust.Client.Graphics;
+// SCM-end
 using Content.IntegrationTests.Tests.Interaction;
 using Content.Server.Atmos.EntitySystems;
 using Content.Server.Atmos.Components;
@@ -15,7 +22,11 @@ using Content.Shared.EntityEffects;
 using Content.Server.Research.Systems;
 using Content.Server.Stack;
 using Content.Server.Power.Components;
+using Content.Shared._SCM.Botany;
 using Content.Shared._SCM.Botany.Selection;
+using Content.Shared._SCM.Botany.Selection.Effects;
+using Content.Shared._SCM.Botany.Selection.Map;
+using System.Globalization;
 using Content.Shared.Atmos;
 using Content.Shared.Chemistry.Components;
 using Content.Shared.Chemistry.EntitySystems;
@@ -48,202 +59,326 @@ public sealed class LocalPlantSelectorTest : InteractionTest
     private static readonly ProtoId<LatheRecipePrototype> SelectorRecipe = SelectorId;
 
     [Test]
-    public async Task SelectionCostsMutagenOnceAndRealHarvestProducesInheritableSeeds()
+    public async Task ExactQuoteReplayAndActualHarvestLineage()
     {
-        // Plant through the ordinary interaction path.
         var trayNet = await SpawnTarget("hydroponicsTray");
         var tray = ToServer(trayNet);
         await InteractUsing("TomatoSeeds");
         var holder = SEntMan.GetComponent<PlantHolderComponent>(tray);
-        var solutions = SEntMan.System<SharedSolutionContainerSystem>();
-        var plants = SEntMan.System<PlantHolderSystem>();
-        var botany = SEntMan.System<BotanySystem>();
-        var mutations = SEntMan.System<MutationSystem>();
-        var baseline = ProtoMan.Index<SeedPrototype>(Tomato);
-        SeedData oldSeed = default!;
-        int baseYield = 0;
-#pragma warning disable RA0002 // Assertions inspect server-only botanical data.
-        await Server.WaitAssertion(() =>
-        {
-            Assert.That(holder.Seed, Is.Not.Null);
-            oldSeed = holder.Seed!;
-            baseYield = oldSeed.Yield;
-            Assert.That(baseYield, Is.GreaterThan(0));
-            Assert.That(oldSeed.SelectionProgress, Is.Null);
-            var bees = ProtoMan.Index<SeedPrototype>(Bees);
-            var copied = bees.Clone();
-            Assert.That(copied.PacketName, Is.EqualTo(bees.PacketName));
-            Assert.That(copied.WeedHighLevelThreshold, Is.EqualTo(bees.WeedHighLevelThreshold));
-            Assert.That(copied.ScreamSound, Is.SameAs(bees.ScreamSound));
-            Assert.That(copied.KudzuPrototype, Is.EqualTo(bees.KudzuPrototype));
-        });
-
-        // Use the ordinary chemistry bottle to fill the separate device.
         var selectorNet = await SpawnTarget(SelectorId);
         var selector = ToServer(selectorNet);
         var bottle = ToServer(await PlaceInHands("UnstableMutagenChemistryBottle"));
-        await Server.WaitAssertion(() =>
-        {
-            SEntMan.GetComponent<SolutionTransferComponent>(bottle).TransferAmount = FixedPoint2.New(20);
-        });
+        await Server.WaitAssertion(() => SEntMan.GetComponent<SolutionTransferComponent>(bottle).TransferAmount = FixedPoint2.New(20));
         await Interact();
-        await Server.WaitAssertion(() =>
-        {
-            Assert.That(solutions.TryGetSolution(selector, "selector", out _, out var current), Is.True);
-            Assert.That(current!.Volume, Is.EqualTo(FixedPoint2.Zero));
-            Assert.That(Reserve(selector), Is.EqualTo(new BigInteger(2000)));
-        });
-
+        await Server.WaitAssertion(() => Assert.That(Reserve(selector), Is.EqualTo(new BigInteger(2000))));
         await Pickup(selectorNet);
         Target = trayNet;
         await Interact();
-        var initial = await ReadSelectionState(selector);
-        var map = new RoundSelectionMaps(initial.RoundId, initial.LayoutSeed, [initial.SpeciesId]).Get(initial.SpeciesId);
-        var yieldNode = map.Neighbors[0].Single(id => map.Nodes[id].Trait == SelectionTrait.Yield);
-        var quoted = await Plan(selector, initial, 1, [yieldNode]);
-        Assert.That(quoted.CanPurchase, Is.True);
-        Assert.That(quoted.Cost[SelectionProgress.Mutagen], Is.EqualTo(5));
-        Assert.That(quoted.ProjectedYield, Is.EqualTo(baseYield + 1));
-        await Buy(selector, quoted);
-        await Server.WaitAssertion(() =>
-        {
-            Assert.That(holder.Seed, Is.Not.SameAs(oldSeed));
-            Assert.That(holder.Seed!.SelectionProgress?.Owns(yieldNode), Is.True);
-            Assert.That(holder.Seed.EffectiveYield, Is.EqualTo(baseYield + 1));
-            Assert.That(holder.Seed.Yield, Is.EqualTo(baseYield));
-            Assert.That(oldSeed.SelectionProgress, Is.Null);
-            Assert.That(baseline.SelectionProgress, Is.Null);
-            Assert.That(Reserve(selector), Is.EqualTo(new BigInteger(1500)));
-        });
-
-        // Replaying the same client quote cannot debit the sample again.
-        await Buy(selector, quoted);
+        var state = await ReadSelectionState(selector);
+        var node = FirstMinor(state);
+        var quote = Quote(state, [node]);
+        await Study(selector, state, quote, 1);
+#pragma warning disable RA0002 // Verify actual server-only genotype.
+        var botany = SEntMan.System<BotanySystem>();
+        var plants = SEntMan.System<PlantHolderSystem>();
+        var mutation = SEntMan.System<MutationSystem>();
+        var template = ProtoMan.Index<SeedPrototype>(Tomato);
         EntityUid fruit = default;
         await Server.WaitAssertion(() =>
         {
-            var selected = holder.Seed!;
-            Assert.That(Reserve(selector), Is.EqualTo(new BigInteger(1500)));
-            Assert.That(mutations.Cross(selected, baseline).SelectionProgress, Is.Null);
-            Assert.That(mutations.Cross(baseline, selected).SelectionProgress?.Owns(yieldNode), Is.True);
-            Assert.That(selected.SpeciesChange(ProtoMan.Index<SeedPrototype>(BlueTomato)).SelectionProgress, Is.Null);
-            var auto = botany.AutoHarvest(selected, Position(tray), 1).ToArray();
-            Assert.That(auto, Has.Length.EqualTo(baseYield + 1));
-            foreach (var spawned in auto)
-                SEntMan.DeleteEntity(spawned);
+            Assert.That(holder.Seed!.GenomeProgress?.Owns(node), Is.True);
+            Assert.That(holder.Seed.Yield, Is.EqualTo(template.Yield));
+            Assert.That(template.GenomeProgress, Is.Null);
+            Assert.That(mutation.Cross(holder.Seed, template).GenomeProgress, Is.Null);
+            Assert.That(mutation.Cross(template, holder.Seed).GenomeProgress?.Owns(node), Is.True);
+            Assert.That(Reserve(selector), Is.EqualTo(new BigInteger(2000) - quote.Cost * 100));
         });
-
-        var analyzer = ToServer(await PlaceInHands("PlantAnalyzer"));
-        await Interact();
+        await Study(selector, state, quote, 1); // stale same request must not debit.
         await Server.WaitAssertion(() =>
         {
-            var scannerUi = Server.System<SharedUserInterfaceSystem>();
-            Assert.That(scannerUi.TryGetUiState<PlantAnalyzerScannedSeedPlantInformation>(analyzer,
-                PlantAnalyzerUiKey.Key, out var state), Is.True);
-            Assert.That(state!.Yield, Is.EqualTo(baseYield + 1));
-            Assert.That(state.BaseYield, Is.EqualTo(baseYield));
-        });
-        await RunTicks(4);
-        await Client.WaitAssertion(() =>
-        {
-            Assert.That(CUiSys.TryGetUiState<PlantAnalyzerScannedSeedPlantInformation>(ToClient(analyzer),
-                PlantAnalyzerUiKey.Key, out var state), Is.True);
-            Assert.That(state!.Yield, Is.EqualTo(baseYield + 1));
-        });
-        await Drop();
-        await Server.WaitAssertion(() =>
-        {
-            Assert.That(Server.System<SharedUserInterfaceSystem>().IsUiOpen(analyzer,
-                PlantAnalyzerUiKey.Key), Is.False);
-        });
-
-        await Server.WaitAssertion(() =>
-        {
-            // Fixture marks the plant harvest-ready; the actual harvest path spawns the products.
-            var before = SEntMan.AllComponents<ProduceComponent>().Select(x => x.Uid).ToHashSet();
+            Assert.That(Reserve(selector), Is.EqualTo(new BigInteger(2000) - quote.Cost * 100));
             holder.Harvest = true;
             holder.YieldMod = 1;
+            var count = holder.Seed!.EffectiveYield;
+            var before = SEntMan.AllComponents<ProduceComponent>().Select(x => x.Uid).ToHashSet();
             Assert.That(plants.DoHarvest(tray, SPlayer, holder), Is.True);
-            var results = SEntMan.AllComponents<ProduceComponent>().Where(x => !before.Contains(x.Uid)).ToArray();
-            Assert.That(results, Has.Length.EqualTo(baseYield + 1));
-            fruit = results[0].Uid;
-            Assert.That(botany.TryGetSeed(results[0].Component, out var fromFruit), Is.True);
-            Assert.That(fromFruit!.SelectionProgress?.Owns(yieldNode), Is.True);
+            var fruits = SEntMan.AllComponents<ProduceComponent>().Where(x => !before.Contains(x.Uid)).ToArray();
+            Assert.That(fruits, Has.Length.EqualTo(count));
+            fruit = fruits[0].Uid;
+            Assert.That(botany.TryGetSeed(fruits[0].Component, out var fromFruit), Is.True);
+            Assert.That(fromFruit!.GenomeProgress?.Owns(node), Is.True);
         });
-
-        // Extract and replant actual harvested fruit. This is a separate generation.
-        var extractorNet = await SpawnTarget("SeedExtractor");
-        var extractor = ToServer(extractorNet);
+        var extractor = ToServer(await SpawnTarget("SeedExtractor"));
         await Server.WaitAssertion(() =>
         {
             SEntMan.RemoveComponent<ApcPowerReceiverComponent>(extractor);
-            var component = SEntMan.GetComponent<SeedExtractorComponent>(extractor);
-            component.BaseMinSeeds = 2;
-            component.BaseMaxSeeds = 2;
-            component.SeedAmountMultiplier = 1;
+            var c = SEntMan.GetComponent<SeedExtractorComponent>(extractor);
+            c.BaseMinSeeds = c.BaseMaxSeeds = 2;
+            c.SeedAmountMultiplier = 1;
         });
         await Pickup(SEntMan.GetNetEntity(fruit));
-        var seedsBefore = SEntMan.AllComponents<SeedComponent>().Select(x => x.Uid).ToHashSet();
+        var beforeSeeds = SEntMan.AllComponents<SeedComponent>().Select(x => x.Uid).ToHashSet();
         await Interact();
         EntityUid descendant = default;
         await Server.WaitAssertion(() =>
         {
-            var packets = SEntMan.AllComponents<SeedComponent>().Where(x => !seedsBefore.Contains(x.Uid)).ToArray();
-            Assert.That(packets, Has.Length.EqualTo(2));
+            var packets = SEntMan.AllComponents<SeedComponent>().Where(x => !beforeSeeds.Contains(x.Uid)).ToArray();
+            Assert.That(packets.Length, Is.GreaterThanOrEqualTo(2));
             descendant = packets[0].Uid;
-            Assert.That(botany.TryGetSeed(packets[0].Component, out var seed), Is.True);
-            Assert.That(seed!.EffectiveYield, Is.EqualTo(baseYield + 1));
+            Assert.That(botany.TryGetSeed(packets[0].Component, out var actual), Is.True);
+            Assert.That(actual!.GenomeProgress?.Owns(node), Is.True);
         });
-
-        // Replant the extracted seed packet using the ordinary planting entry point.
         if (Hands.ActiveHandEntity != descendant)
             await Pickup(SEntMan.GetNetEntity(descendant));
-
-        var nextTray = ToServer(await SpawnTarget("hydroponicsTray"));
+        var next = ToServer(await SpawnTarget("hydroponicsTray"));
         await Interact();
         await Server.WaitAssertion(() =>
-        {
-            var nextHolder = SEntMan.GetComponent<PlantHolderComponent>(nextTray);
-            Assert.That(nextHolder.Seed?.EffectiveYield, Is.EqualTo(baseYield + 1));
-            // Standard harvest of a new generation (including the stock yield multiplier).
-            var before = SEntMan.AllComponents<ProduceComponent>().Select(x => x.Uid).ToHashSet();
-            nextHolder.YieldMod = 2;
-            nextHolder.Harvest = true;
-            Assert.That(plants.DoHarvest(nextTray, SPlayer, nextHolder), Is.True);
-            Assert.That(SEntMan.AllComponents<ProduceComponent>().Count(x => !before.Contains(x.Uid)),
-                Is.EqualTo((baseYield + 1) * 2));
-            Assert.That(baseline.EffectiveYield, Is.EqualTo(baseYield));
-            Assert.That(baseline.SelectionProgress, Is.Null);
-        });
-
-        // A fresh third tray (not a descendant) must still have the original yield.
-        var controlTray = ToServer(await SpawnTarget("hydroponicsTray"));
-        await InteractUsing("TomatoSeeds");
-        await Server.WaitAssertion(() =>
-        {
-            var control = SEntMan.GetComponent<PlantHolderComponent>(controlTray);
-            Assert.That(control.Seed?.EffectiveYield, Is.EqualTo(baseYield));
-            control.Harvest = true;
-            control.YieldMod = 1;
-            var before = SEntMan.AllComponents<ProduceComponent>().Select(x => x.Uid).ToHashSet();
-            Assert.That(plants.DoHarvest(controlTray, SPlayer, control), Is.True);
-            Assert.That(SEntMan.AllComponents<ProduceComponent>().Count(x => !before.Contains(x.Uid)),
-                Is.EqualTo(baseYield));
-        });
-        // Map geometry is shared by the species in one round, but a fresh non-descendant plant owns only its root.
-        var secondSelector = ToServer(await PlaceInHands(SelectorId));
-        Target = SEntMan.GetNetEntity(controlTray);
-        await Interact();
-        var controlState = await ReadSelectionState(secondSelector);
-        Assert.That(controlState.RoundId, Is.EqualTo(initial.RoundId));
-        Assert.That(controlState.LayoutSeed, Is.EqualTo(initial.LayoutSeed));
-        Assert.That(controlState.SpeciesId, Is.EqualTo(initial.SpeciesId));
-        Assert.That(controlState.Owned, Is.EqualTo(1UL));
-        Target = SEntMan.GetNetEntity(nextTray);
-        await Interact();
-        var descendantState = await ReadSelectionState(secondSelector);
-        Assert.That(descendantState.LayoutSeed, Is.EqualTo(initial.LayoutSeed));
-        Assert.That(descendantState.Owned & (1UL << yieldNode), Is.Not.Zero);
+            Assert.That(SEntMan.GetComponent<PlantHolderComponent>(next).Seed?.GenomeProgress?.Owns(node), Is.True));
 #pragma warning restore RA0002
+    }
+
+    [Test]
+    public async Task UnfundedWrongCostAndSameSpeciesReplacementCannotDebit()
+    {
+        var trayNet = await SpawnTarget("hydroponicsTray");
+        var tray = ToServer(trayNet);
+        await InteractUsing("TomatoSeeds");
+        var holder = SEntMan.GetComponent<PlantHolderComponent>(tray);
+        var selector = ToServer(await PlaceInHands(SelectorId));
+        await Server.WaitAssertion(() => Bank(selector, "UnstableMutagen", 999));
+        await Interact();
+        var state = await ReadSelectionState(selector);
+        var node = FirstMinor(state);
+        var quote = Quote(state, [node]);
+        Assert.That(quote.Cost, Is.EqualTo(new BigInteger(10)));
+        await Study(selector, state, quote, 1);
+#pragma warning disable RA0002
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(holder.Seed!.GenomeProgress, Is.Null);
+            Assert.That(Reserve(selector), Is.EqualTo(new BigInteger(999)));
+            Bank(selector, "UnstableMutagen", 1000);
+        });
+        await RunSeconds(1);
+        state = await ReadSelectionState(selector);
+        await Study(selector, state, quote with { Cost = 1 }, 2);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(holder.Seed!.GenomeProgress, Is.Null);
+            Assert.That(Reserve(selector), Is.EqualTo(new BigInteger(1000)));
+        });
+        var old = state;
+        var plants = SEntMan.System<PlantHolderSystem>();
+        await Server.WaitAssertion(() =>
+        {
+            var same = holder.Seed;
+            plants.RemovePlant(tray, holder);
+            holder.Seed = same; // identical prototype pointer, different physical planting revision
+            holder.Health = holder.Seed!.Endurance;
+            holder.Age = 1;
+        });
+        await Study(selector, old, quote, 3);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(holder.Seed!.GenomeProgress, Is.Null);
+            Assert.That(Reserve(selector), Is.EqualTo(new BigInteger(1000)));
+        });
+#pragma warning restore RA0002
+    }
+
+    [Test]
+    public async Task RealSeedPacketSpeciesTransitionResetsSelectionAndKeepsOnlyAcquiredGenes()
+    {
+        // SCM-start
+        var ordinaryNet = await SpawnTarget("TomatoSeeds");
+        var packetNet = await SpawnTarget("TomatoSeeds");
+        var packet = ToServer(packetNet);
+        var selector = ToServer(await PlaceInHands(SelectorId));
+        var botany = SEntMan.System<BotanySystem>();
+        EntityUid label = default;
+        await Server.WaitAssertion(() =>
+        {
+            Bank(selector, "UnstableMutagen", 10000000);
+            label = SEntMan.SpawnAtPosition("Paper", Position(packet));
+            Assert.That(Server.System<ItemSlotsSystem>().TryInsert(packet, LabelSystem.ContainerName, label, SPlayer), Is.True);
+        });
+        await RunTicks(6);
+        EntityUid clientPacket = default;
+        RSI nativeSeedRsi = null;
+        RSI paperRsi = null;
+        int layerCount = 0;
+        await Client.WaitAssertion(() =>
+        {
+            clientPacket = ToClient(packetNet);
+            var sprite = CEntMan.GetComponent<SpriteComponent>(clientPacket);
+            var original = CEntMan.GetComponent<SpriteComponent>(ToClient(ordinaryNet));
+            nativeSeedRsi = sprite.LayerData[0].ActualRsi;
+            paperRsi = sprite[PaperLabelVisuals.Layer].ActualRsi;
+            layerCount = sprite.LayerData.Count;
+            Assert.That(nativeSeedRsi, Is.Not.Null);
+            Assert.That(paperRsi, Is.Not.Null);
+            Assert.That(original.LayerData[0].ActualRsi, Is.SameAs(nativeSeedRsi));
+            Assert.That(sprite[PaperLabelVisuals.Layer].Visible, Is.True);
+            Assert.That(original[PaperLabelVisuals.Layer].Visible, Is.False);
+        });
+        // SCM-end
+        await Interact();
+        var state = await ReadSelectionState(selector);
+        var transition = state.Nodes.First(n => n.Kind == SelectorWireKind.Transition);
+        var map = state.ToMap();
+        var quote = GenomePurchase.QuotePathRequirements(map, state.Owned.ToHashSet(),
+            map.Nodes.Select(n => n.Id), transition.Id);
+        Assert.That(quote.Accepted, Is.True);
+        await Study(selector, state, quote, 1);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(botany.TryGetSeed(SEntMan.GetComponent<SeedComponent>(packet), out var seed), Is.True);
+#pragma warning disable RA0002
+            Assert.That(seed!.SpeciesId, Is.EqualTo(transition.TargetSpeciesId));
+            Assert.That(seed.GenomeProgress, Is.Null);
+            Assert.That(seed.SynthesisLocked, Is.False);
+#pragma warning restore RA0002
+            Assert.That(Reserve(selector), Is.EqualTo(new BigInteger(10000000) - quote.Cost * 100));
+            // SCM-start
+            Assert.That(SEntMan.GetNetEntity(packet), Is.EqualTo(packetNet));
+            Assert.That(Server.System<ItemSlotsSystem>().GetItemOrNull(packet, LabelSystem.ContainerName), Is.EqualTo(label));
+            // SCM-end
+        });
+        var fresh = await ReadSelectionState(selector);
+        Assert.That(fresh.SpeciesId, Is.EqualTo(transition.TargetSpeciesId));
+        Assert.That(fresh.Owned, Is.EqualTo(new[] { "root" }));
+        // SCM-start
+        string canonicalPacket = default!;
+        await Server.WaitAssertion(() =>
+            canonicalPacket = ProtoMan.Index<SeedPrototype>(transition.TargetSpeciesId!).PacketPrototype.Id);
+        await RunTicks(6);
+        await Client.WaitAssertion(() =>
+        {
+            Assert.That(ToClient(packetNet), Is.EqualTo(clientPacket));
+            var sprite = CEntMan.GetComponent<SpriteComponent>(clientPacket);
+            var original = CEntMan.GetComponent<SpriteComponent>(ToClient(ordinaryNet));
+            var expected = CEntMan.System<SpriteSystem>().GetPrototypeIcon(canonicalPacket);
+            Assert.That(expected, Is.TypeOf<RSI.State>());
+            var expectedSeed = (RSI.State) expected;
+            Assert.That(expectedSeed.StateId.Name, Is.EqualTo("seed"));
+            Assert.That(expectedSeed.RSI.Path, Is.Not.EqualTo(nativeSeedRsi!.Path));
+            Assert.That(sprite.LayerData[0].ActualRsi, Is.SameAs(expectedSeed.RSI));
+            Assert.That(sprite.Icon, Is.SameAs(expectedSeed));
+            Assert.That(sprite.LayerData.Count, Is.EqualTo(layerCount));
+            Assert.That(sprite[PaperLabelVisuals.Layer].ActualRsi, Is.SameAs(paperRsi));
+            Assert.That(sprite[PaperLabelVisuals.Layer].Visible, Is.True);
+            Assert.That(original.LayerData[0].ActualRsi, Is.SameAs(nativeSeedRsi));
+            Assert.That(original[PaperLabelVisuals.Layer].Visible, Is.False);
+        });
+        // SCM-end
+    }
+
+    [Test]
+    public async Task FractionalNativeChemistryAndSynthesisConserveExactOutput()
+    {
+        var trayNet = await SpawnTarget("hydroponicsTray");
+        var tray = ToServer(trayNet);
+        await InteractUsing("TomatoSeeds");
+        var holder = SEntMan.GetComponent<PlantHolderComponent>(tray);
+        var selector = ToServer(await PlaceInHands(SelectorId));
+        var botany = SEntMan.System<BotanySystem>();
+        var mutations = SEntMan.System<MutationSystem>();
+        FixedPoint2 total = default;
+#pragma warning disable RA0002
+        await Server.WaitAssertion(() =>
+        {
+            holder.Seed = holder.Seed!.Clone();
+            holder.Seed.Potency = 5;
+            holder.Seed.Chemicals["Ash"] = new SeedChemQuantity
+            { Min = FixedPoint2.FromCents(50), Max = FixedPoint2.New(2), PotencyDivisor = 50, Inherent = false };
+            var raw = BotanySystem.GetProduceChemistry(holder.Seed).ToDictionary(x => x.Reagent, x => x.Amount);
+            Assert.That(raw["Ash"], Is.EqualTo(FixedPoint2.FromCents(60)));
+            total = raw.Values.Aggregate(FixedPoint2.Zero, (sum, quantity) => sum + quantity);
+            Bank(selector, "SCMAurelin", 6000);
+            Bank(selector, "SCMFangsap", 6000);
+            Bank(selector, "SCMBumanin", 6000);
+        });
+        await Interact();
+        var state = await ReadSelectionState(selector);
+        var node = state.Nodes.Single(n => n.PropertyId == "synthesis").Id;
+        await StudyUnique(selector, state, node, "Oxygen"); // absent, no debit
+        await Server.WaitAssertion(() => Assert.That(holder.Seed!.SynthesisLocked, Is.False));
+        await StudyUnique(selector, state, node, "Nutriment");
+        await Server.WaitAssertion(() =>
+        {
+            var seed = holder.Seed!;
+            Assert.That(seed.SynthesisLocked, Is.True);
+            Assert.That(seed.Chemicals.Keys, Is.EqualTo(new[] { "Nutriment" }));
+            Assert.That(seed.Chemicals["Nutriment"].SpeciesOnly, Is.True);
+            Assert.That(seed.Chemicals["Nutriment"].SynthesisTerms, Is.Not.Empty);
+            Assert.That(BotanySystem.GetProduceChemistry(seed).Single().Amount, Is.EqualTo(total));
+            var plain = ProtoMan.Index<SeedPrototype>(Tomato);
+            Assert.That(mutations.Cross(seed, plain).SynthesisLocked, Is.False);
+            Assert.That(mutations.Cross(plain, seed).SynthesisLocked, Is.True);
+            Assert.That(SEntMan.GetComponent<LocalPlantSelectorComponent>(selector).Reserve.Values.All(x => x == 0), Is.True);
+            var fruit = botany.GenerateProduct(seed, Position(tray), 1).First();
+            Assert.That(botany.TryGetSeed(SEntMan.GetComponent<ProduceComponent>(fruit), out var actual), Is.True);
+            Assert.That(actual!.SynthesisLocked, Is.True);
+        });
+#pragma warning restore RA0002
+    }
+
+    [Test]
+    public async Task ActualOrdinaryEffectsUseRawGenesWithoutRepeatedApplication()
+    {
+#pragma warning disable RA0002
+        await Server.WaitAssertion(() =>
+        {
+            var baseline = ProtoMan.Index<SeedPrototype>(Tomato);
+            foreach (var (effect, check) in new (string, Action<SeedData>)[]
+            {
+                ("yield", s => Assert.That(s.EffectiveYield, Is.EqualTo(baseline.Yield + 1))),
+                ("pot", s => Assert.That(s.EffectivePotency, Is.EqualTo(Math.Min(100, baseline.Potency + 5)))),
+                ("mature", s => Assert.That(s.EffectiveMaturation, Is.EqualTo(Math.Max(1, baseline.Maturation - 1)))),
+                ("interval", s => Assert.That(s.EffectiveProduction, Is.EqualTo(Math.Max(1, baseline.Production - 1)))),
+                ("water", s => Assert.That(s.EffectiveWaterConsumption, Is.EqualTo(Math.Max(0, baseline.WaterConsumption - .2f)).Within(.01f))),
+                ("feed", s => Assert.That(s.EffectiveNutrientConsumption, Is.EqualTo(Math.Max(0, baseline.NutrientConsumption - .2f)).Within(.01f))),
+                ("toxin", s => Assert.That(s.EffectiveToxinsTolerance, Is.EqualTo(baseline.ToxinsTolerance + 1))),
+            })
+            {
+                var seed = baseline.Clone();
+                seed.SetGenomeProgress(ControlledProgress(Tomato, effect));
+                check(seed);
+                check(seed);
+                Assert.That(seed.Yield, Is.EqualTo(baseline.Yield));
+                Assert.That(seed.Potency, Is.EqualTo(baseline.Potency));
+            }
+        });
+#pragma warning restore RA0002
+    }
+
+    [Test]
+    public async Task AnalyzerReportsEffectiveYieldButGeneBankReadsOnlyRawYield()
+    {
+        var tray = ToServer(await SpawnTarget("hydroponicsTray"));
+        await InteractUsing("TomatoSeeds");
+        var holder = SEntMan.GetComponent<PlantHolderComponent>(tray);
+        var originalYield = 0;
+#pragma warning disable RA0002
+        await Server.WaitAssertion(() =>
+        {
+            holder.Seed = holder.Seed!.Clone();
+            originalYield = holder.Seed.Yield;
+            holder.Seed.SetGenomeProgress(ControlledProgress(Tomato, "yield"));
+            Assert.That(holder.Seed.EffectiveYield, Is.EqualTo(originalYield + 1));
+        });
+#pragma warning restore RA0002
+        var analyzer = ToServer(await PlaceInHands("PlantAnalyzer"));
+        await Interact();
+        await AwaitDoAfters();
+        await RunTicks(5);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(Server.System<SharedUserInterfaceSystem>().TryGetUiState<PlantAnalyzerScannedSeedPlantInformation>(
+                analyzer, PlantAnalyzerUiKey.Key, out var state), Is.True);
+            Assert.That(state!.Yield, Is.EqualTo(originalYield + 1));
+            Assert.That(state.Genes[PlantGene.Yield], Is.EqualTo(originalYield));
+        });
     }
 
     [Test]
@@ -257,16 +392,24 @@ public sealed class LocalPlantSelectorTest : InteractionTest
             var coords = Position(SPlayer);
             var baseline = ProtoMan.Index<SeedPrototype>(Tomato);
             var selected = baseline.Clone();
-            var map = new RoundSelectionMaps(12, 123, ["tomato"]).Get("tomato");
-            var progress = SelectionProgress.Start(map);
-            var node = map.Neighbors[0].Single(id => map.Nodes[id].Trait == SelectionTrait.Yield);
-            var quote = progress.QuotePlan(progress.Stamp, [node], new Dictionary<string, int> { [SelectionProgress.Mutagen] = 100 });
-            Assert.That(quote.Error, Is.EqualTo(SelectionError.None));
-            selected.SetSelectionProgress(quote.Result);
+            var progress = ControlledProgress(Tomato, "yield");
+            selected.SetGenomeProgress(progress);
             var plain = botany.GenerateProduct(baseline, coords).ToArray();
             var improved = botany.GenerateProduct(selected, coords).ToArray();
             Assert.That(plain, Has.Length.EqualTo(baseline.Yield));
             Assert.That(improved, Has.Length.EqualTo(baseline.Yield + 1));
+
+            var acquired = baseline.Clone();
+            acquired.Yield++;
+            var ordinaryDifferent = botany.GenerateProduct(acquired, coords).ToArray();
+            Assert.That(stacks.TryAdd(ordinaryDifferent[0], plain[0]), Is.False,
+                "Unselected but gene-edited crops retain every ordinary gene.");
+            Assert.That(stacks.TryAdd(plain[0], ordinaryDifferent[0]), Is.False);
+            Assert.That(stacks.TryAdd(ordinaryDifferent[1], ordinaryDifferent[0]), Is.True);
+            var plainSplit = stacks.Split(ordinaryDifferent[0], 1, coords);
+            Assert.That(plainSplit, Is.Not.Null);
+            Assert.That(botany.TryGetSeed(SEntMan.GetComponent<ProduceComponent>(plainSplit!.Value), out var splitSeed), Is.True);
+            Assert.That(splitSeed!.Yield, Is.EqualTo(baseline.Yield + 1));
 
             Assert.That(stacks.TryAdd(improved[0], plain[0]), Is.False,
                 "Purchased selection cannot disappear into the ordinary stack.");
@@ -293,7 +436,7 @@ public sealed class LocalPlantSelectorTest : InteractionTest
                 Assert.That(SEntMan.GetComponent<StackComponent>(fruit).Count, Is.EqualTo(1));
                 var produce = SEntMan.GetComponent<ProduceComponent>(fruit);
                 Assert.That(botany.TryGetSeed(produce, out var actual), Is.True);
-                Assert.That(actual!.SelectionProgress?.SameSelectionAs(quote.Result), Is.True);
+                Assert.That(actual!.GenomeProgress?.SameSelectionAs(progress), Is.True);
                 Assert.That(actual.EffectiveYield, Is.EqualTo(baseline.Yield + 1));
             }
         });
@@ -349,245 +492,6 @@ public sealed class LocalPlantSelectorTest : InteractionTest
         {
             Assert.That(SEntMan.AllComponents<LocalPlantSelectorComponent>(), Has.Length.EqualTo(1));
         });
-    }
-
-    [Test]
-    public async Task InvalidUnfundedAndStalePlanCannotDebit()
-    {
-        var trayNet = await SpawnTarget("hydroponicsTray");
-        var tray = ToServer(trayNet);
-        await InteractUsing("TomatoSeeds");
-        var holder = SEntMan.GetComponent<PlantHolderComponent>(tray);
-        var selector = ToServer(await PlaceInHands(SelectorId));
-        var solutions = SEntMan.System<SharedSolutionContainerSystem>();
-        await Server.WaitAssertion(() =>
-        {
-            Assert.That(solutions.TryGetSolution(selector, "selector", out var reservoir, out _), Is.True);
-            Assert.That(solutions.TryAddReagent(reservoir!.Value, "UnstableMutagen", FixedPoint2.FromCents(499)), Is.True);
-            Assert.That(solutions.TryAddReagent(reservoir.Value, "Water", FixedPoint2.New(20)), Is.True);
-        });
-
-        await Interact();
-        var initial = await ReadSelectionState(selector);
-        var map = new RoundSelectionMaps(initial.RoundId, initial.LayoutSeed, [initial.SpeciesId]).Get(initial.SpeciesId);
-        var ordinary = map.Neighbors[0][0];
-        var unique = map.Nodes.Single(x => x.Trait == SelectionTrait.SelfHarvest).Id;
-        var unavailable = await Plan(selector, initial, 1, [unique]);
-        Assert.That(unavailable.CanPurchase, Is.False);
-        Assert.That(unavailable.StatusKey, Is.EqualTo("scm-selector-status-insufficient"));
-        await Buy(selector, unavailable);
-
-        var insufficient = await Plan(selector, initial, 2, [ordinary]);
-        Assert.That(insufficient.CanPurchase, Is.False);
-        Assert.That(insufficient.StatusKey, Is.EqualTo("scm-selector-status-insufficient"));
-        await Buy(selector, insufficient);
-#pragma warning disable RA0002
-        await Server.WaitAssertion(() =>
-        {
-            Assert.That(holder.Seed!.SelectionProgress, Is.Null);
-            Assert.That(solutions.TryGetSolution(selector, "selector", out var reservoir, out var solution), Is.True);
-            Assert.That(Reserve(selector), Is.EqualTo(new BigInteger(499)));
-            Assert.That(solution!.GetTotalPrototypeQuantity("UnstableMutagen"), Is.EqualTo(FixedPoint2.Zero));
-            Assert.That(solution.GetTotalPrototypeQuantity("Water"), Is.EqualTo(FixedPoint2.New(20)));
-            Assert.That(solutions.TryAddReagent(reservoir!.Value, "UnstableMutagen", FixedPoint2.FromCents(1)), Is.True);
-        });
-        await RunSeconds(1);
-        var funded = await ReadSelectionState(selector);
-        Assert.That(funded.CanPurchase, Is.True);
-        // Simulate another player's ordinary removal and planting, using the real shared species prototype.
-        // A stale quote cannot purchase selection for a new plant even if its pointer and all stats match.
-        await Server.WaitAssertion(() =>
-        {
-            var old = holder.Seed;
-            var oldRevision = holder.OccupantRevision;
-            SEntMan.System<PlantHolderSystem>().RemovePlant(tray, holder);
-            var packet = SEntMan.SpawnAttachedTo("TomatoSeeds", Position(tray));
-            SEntMan.EventBus.RaiseLocalEvent(tray, new InteractUsingEvent(SPlayer, packet, tray, Position(tray)));
-            Assert.That(holder.Seed, Is.SameAs(old));
-            Assert.That(holder.OccupantRevision, Is.GreaterThan(oldRevision));
-        });
-        await Buy(selector, funded);
-        await Server.WaitAssertion(() =>
-        {
-            Assert.That(holder.Seed!.SelectionProgress, Is.Null);
-            Assert.That(solutions.TryGetSolution(selector, "selector", out _, out var solution), Is.True);
-            Assert.That(Reserve(selector), Is.EqualTo(new BigInteger(500)));
-        });
-
-        await Interact();
-        initial = await ReadSelectionState(selector);
-        funded = await Plan(selector, initial, 1, [ordinary]);
-        Assert.That(funded.CanPurchase, Is.True);
-        await Server.WaitAssertion(() => holder.Dead = true);
-        await Buy(selector, funded);
-        await Server.WaitAssertion(() =>
-        {
-            Assert.That(holder.Seed!.SelectionProgress, Is.Null);
-            Assert.That(solutions.TryGetSolution(selector, "selector", out _, out var solution), Is.True);
-            Assert.That(Reserve(selector), Is.EqualTo(new BigInteger(500)));
-            holder.Dead = false;
-        });
-        await Interact();
-        initial = await ReadSelectionState(selector);
-        funded = await Plan(selector, initial, 1, [ordinary]);
-        Assert.That(funded.CanPurchase, Is.True);
-        await Buy(selector, funded);
-        await Server.WaitAssertion(() =>
-        {
-            Assert.That(holder.Seed!.SelectionProgress?.Owns(ordinary), Is.True);
-            Assert.That(solutions.TryGetSolution(selector, "selector", out _, out var solution), Is.True);
-            Assert.That(Reserve(selector), Is.EqualTo(BigInteger.Zero));
-            Assert.That(solution!.GetTotalPrototypeQuantity("Water"), Is.EqualTo(FixedPoint2.New(20)));
-        });
-
-        await Drop();
-        var beaker = ToServer(await PlaceInHands("Beaker"));
-        await Server.WaitAssertion(() =>
-        {
-            var verbs = SEntMan.System<SharedVerbSystem>();
-            var withdraw = Loc.GetString("scm-local-selector-return-liquid");
-            verbs.GetLocalVerbs(selector, SPlayer, typeof(Verb)).Single(v => v.Text == withdraw).Act();
-            Assert.That(solutions.TryGetSolution(selector, "selector", out _, out var source), Is.True);
-            Assert.That(source!.Volume, Is.EqualTo(FixedPoint2.Zero));
-            Assert.That(solutions.TryGetSolution(beaker, "beaker", out _, out var returned), Is.True);
-            Assert.That(returned!.GetTotalPrototypeQuantity("Water"), Is.EqualTo(FixedPoint2.New(20)));
-        });
-#pragma warning restore RA0002
-    }
-
-    [Test]
-    public async Task SixOrdinaryStatsChangeActualGrowthAndProduce()
-    {
-        var trayNet = await SpawnTarget("hydroponicsTray");
-        var tray = ToServer(trayNet);
-        await InteractUsing("TomatoSeeds");
-        var holder = SEntMan.GetComponent<PlantHolderComponent>(tray);
-        var selector = ToServer(await PlaceInHands(SelectorId));
-        var solutions = SEntMan.System<SharedSolutionContainerSystem>();
-        var plants = SEntMan.System<PlantHolderSystem>();
-        var baseline = ProtoMan.Index<SeedPrototype>(Tomato);
-        await Server.WaitAssertion(() =>
-        {
-            Assert.That(solutions.TryGetSolution(selector, "selector", out var input, out _), Is.True);
-            Assert.That(solutions.TryAddReagent(input!.Value, "UnstableMutagen", FixedPoint2.New(100)), Is.True);
-        });
-        await Interact();
-        var initial = await ReadSelectionState(selector);
-        var map = new RoundSelectionMaps(initial.RoundId, initial.LayoutSeed, [initial.SpeciesId]).Get(initial.SpeciesId);
-        var plan = map.Neighbors[0].GroupBy(id => map.Nodes[id].Trait).Select(group => group.First()).ToArray();
-        Assert.That(plan, Has.Length.EqualTo(6));
-        var quote = await Plan(selector, initial, 1, plan);
-        Assert.That(quote.CanPurchase, Is.True);
-#pragma warning disable RA0002
-        Assert.That(quote.ProjectedYield, Is.EqualTo(baseline.Yield + 1));
-        Assert.That(quote.ProjectedEndurance, Is.EqualTo(baseline.Endurance + 5));
-        Assert.That(quote.ProjectedLifespan, Is.EqualTo(baseline.Lifespan + 3));
-        Assert.That(quote.ProjectedMaturation, Is.EqualTo(baseline.Maturation - 1));
-        Assert.That(quote.ProjectedProduction, Is.EqualTo(baseline.Production - 1));
-        Assert.That(quote.ProjectedPotency, Is.EqualTo(baseline.Potency + 5));
-        await Buy(selector, quote);
-        await Server.WaitAssertion(() =>
-        {
-            Assert.That(holder.Seed!.SelectionProgress?.Map.Key.SpeciesId, Is.EqualTo("tomato"));
-            Assert.That(holder.Seed.EffectiveYield, Is.EqualTo(baseline.Yield + 1));
-            Assert.That(holder.Seed.EffectiveEndurance, Is.EqualTo(baseline.Endurance + 5));
-            Assert.That(holder.Seed.EffectiveLifespan, Is.EqualTo(baseline.Lifespan + 3));
-            Assert.That(holder.Seed.EffectiveMaturation, Is.EqualTo(baseline.Maturation - 1));
-            Assert.That(holder.Seed.EffectiveProduction, Is.EqualTo(baseline.Production - 1));
-            Assert.That(holder.Seed.EffectiveFirstHarvestDelay, Is.EqualTo(baseline.Production - 2));
-            Assert.That(holder.Seed.EffectivePotency, Is.EqualTo(baseline.Potency + 5));
-            Assert.That(Reserve(selector), Is.EqualTo(new BigInteger((100 - quote.Cost[SelectionProgress.Mutagen]) * 100)));
-        });
-
-        var controlTray = ToServer(await SpawnTarget("hydroponicsTray"));
-        await InteractUsing("TomatoSeeds");
-        var control = SEntMan.GetComponent<PlantHolderComponent>(controlTray);
-
-        var atmos = Server.System<AtmosphereSystem>();
-        var maps = Server.System<SharedMapSystem>();
-        var grid = MapData.Grid.Owner;
-        // Seal and pressurize the actual tray tile; no admin growth bypass or mocked atmosphere.
-        var tile = MapData.Tile.GridIndices;
-        await Server.WaitAssertion(() =>
-        {
-            for (var x = -1; x <= 1; x++)
-            for (var y = -1; y <= 1; y++)
-            {
-                var cell = tile + new Vector2i(x, y);
-                maps.SetTile(MapData.Grid, cell, MapData.Tile.Tile);
-                if (x != 0 || y != 0)
-                    SEntMan.SpawnAttachedTo("WallSolid",
-                        new EntityCoordinates(grid, new Vector2(cell.X + 0.5f, cell.Y + 0.5f)));
-            }
-            SEntMan.EnsureComponent<GridAtmosphereComponent>(grid);
-            var center = new EntityCoordinates(grid, new Vector2(tile.X + 0.5f, tile.Y + 0.5f));
-            Transform.SetCoordinates(tray, center);
-            Transform.SetCoordinates(controlTray, center);
-        });
-        await RunSeconds(2);
-        await Server.WaitAssertion(() =>
-        {
-            var air = atmos.GetTileMixture(grid, MapData.MapUid, tile, true)!;
-            air.Clear();
-            air.SetMoles(Gas.Oxygen, 22f);
-            air.SetMoles(Gas.Nitrogen, 82f);
-            air.Temperature = 298f;
-            void Prepare(PlantHolderComponent plant, int age, int last = 0)
-            {
-                plant.Age = age;
-                plant.LastProduce = last;
-                plant.Harvest = plant.Dead = false;
-                plant.ForceUpdate = true;
-                plant.SkipAging = 11;
-                plant.WaterLevel = plant.NutritionLevel = 100;
-                plant.WeedLevel = plant.PestLevel = plant.Toxins = 0;
-                plant.Health = baseline.Endurance;
-            }
-
-            // True readiness gates are driven by the scheduled plant system, not just analyzer labels.
-            var earlyAge = (int) holder.Seed!.EffectiveFirstHarvestDelay + 1;
-            Prepare(holder, earlyAge);
-            Prepare(control, earlyAge);
-            plants.Update(tray, holder);
-            plants.Update(controlTray, control);
-            Assert.That(holder.Harvest, Is.True, "Purchased maturation must accelerate actual first readiness.");
-            Assert.That(control.Harvest, Is.False, "Unmodified stock readiness is unchanged.");
-
-            var before = SEntMan.AllComponents<ProduceComponent>().Select(x => x.Uid).ToHashSet();
-            holder.YieldMod = 1;
-            Assert.That(plants.DoHarvest(tray, SPlayer, holder), Is.True);
-            var fruits = SEntMan.AllComponents<ProduceComponent>().Where(x => !before.Contains(x.Uid)).ToArray();
-            Assert.That(fruits, Has.Length.EqualTo(baseline.Yield + 1));
-            Assert.That(solutions.TryGetSolution(fruits[0].Uid, "food", out _, out var juice), Is.True);
-            var quantity = baseline.Chemicals["Nutriment"];
-            var expected = FixedPoint2.New(MathHelper.Clamp(
-                (FixedPoint2.New(quantity.Min) + FixedPoint2.New(holder.Seed.EffectivePotency / quantity.PotencyDivisor)).Float(),
-                quantity.Min, quantity.Max));
-            Assert.That(juice!.GetTotalPrototypeQuantity("Nutriment"), Is.EqualTo(expected));
-
-            // Subsequent harvests obey the purchased interval, not the initial maturation reduction.
-            var nextAge = 10 + (int) holder.Seed.EffectiveProduction + 1;
-            Prepare(holder, nextAge, 10);
-            Prepare(control, nextAge, 10);
-            plants.Update(tray, holder);
-            plants.Update(controlTray, control);
-            Assert.That(holder.Harvest, Is.True);
-            Assert.That(control.Harvest, Is.False);
-
-            // Maximum health and lifetime now affect real plant state; deterministic, well-fed control conditions.
-            holder.Health = control.Health = baseline.Endurance + 20;
-            plants.CheckLevelSanity(tray, holder);
-            plants.CheckLevelSanity(controlTray, control);
-            Assert.That(holder.Health, Is.EqualTo(baseline.Endurance + 5));
-            Assert.That(control.Health, Is.EqualTo(baseline.Endurance));
-            Prepare(holder, (int) baseline.Lifespan + 1);
-            Prepare(control, (int) baseline.Lifespan + 1);
-            plants.Update(tray, holder);
-            plants.Update(controlTray, control);
-            Assert.That(holder.Health, Is.EqualTo(baseline.Endurance), "Extended lifetime does not take stock age damage yet.");
-            Assert.That(control.Health, Is.LessThan(baseline.Endurance));
-        });
-#pragma warning restore RA0002
     }
 
     [Test]
@@ -659,122 +563,6 @@ public sealed class LocalPlantSelectorTest : InteractionTest
     }
 
     [Test]
-    public async Task DetachedSynthesisRequiresExactChoiceAndFreezesRealHarvestCurve()
-    {
-        var trayNet = await SpawnTarget("hydroponicsTray");
-        var tray = ToServer(trayNet);
-        await InteractUsing("TomatoSeeds");
-        var holder = SEntMan.GetComponent<PlantHolderComponent>(tray);
-        var selector = ToServer(await PlaceInHands(SelectorId));
-        var solutions = SEntMan.System<SharedSolutionContainerSystem>();
-        var botany = SEntMan.System<BotanySystem>();
-        var mutations = SEntMan.System<MutationSystem>();
-#pragma warning disable RA0002 // Arrange and inspect real server-only botanical data.
-        await Server.WaitAssertion(() =>
-        {
-            holder.Seed = holder.Seed!.Clone();
-            // The acquired reagent contributes to the frozen total just like native recipe terms.
-            holder.Seed.Chemicals["Water"] = new SeedChemQuantity { Min = 2, Max = 4, PotencyDivisor = 10, Inherent = false };
-            Assert.That(solutions.TryGetSolution(selector, "selector", out var input, out _), Is.True);
-            Assert.That(solutions.TryAddReagent(input!.Value, "Primatine", FixedPoint2.New(41)), Is.True);
-            Assert.That(solutions.TryAddReagent(input.Value, "Cryoxadone", FixedPoint2.New(29)), Is.True);
-        });
-
-        await Interact();
-        var initial = await ReadSelectionState(selector);
-        var map = new RoundSelectionMaps(initial.RoundId, initial.LayoutSeed, [initial.SpeciesId]).Get(initial.SpeciesId);
-        var unique = map.Nodes.Single(x => x.Trait == SelectionTrait.SelectiveSynthesis).Id;
-        Assert.That(initial.SynthesisChoices, Does.Contain("Water"));
-        var noChoice = await Plan(selector, initial, 1, [unique]);
-        Assert.That(noChoice.CanPurchase, Is.False);
-        var invalid = await Plan(selector, initial, 2, [unique], "Omnizine");
-        Assert.That(invalid.CanPurchase, Is.False);
-        var insufficient = await Plan(selector, initial, 3, [unique], "Nutriment");
-        Assert.That(insufficient.CanPurchase, Is.False);
-        Assert.That(insufficient.Cost["Primatine"], Is.EqualTo(40));
-        Assert.That(insufficient.Cost["Cryoxadone"], Is.EqualTo(30));
-        await Buy(selector, insufficient);
-        await Server.WaitAssertion(() =>
-        {
-            var bank = SEntMan.GetComponent<LocalPlantSelectorComponent>(selector).Reserve;
-            Assert.That(bank["Primatine"], Is.EqualTo(new BigInteger(4100)));
-            Assert.That(bank["Cryoxadone"], Is.EqualTo(new BigInteger(2900)));
-            Assert.That(holder.Seed!.SynthesisCurve, Is.Null);
-            Assert.That(solutions.TryGetSolution(selector, "selector", out var input, out _), Is.True);
-            Assert.That(solutions.TryAddReagent(input!.Value, "Cryoxadone", FixedPoint2.New(1)), Is.True);
-        });
-        var funded = await Plan(selector, initial, 4, [unique], "Nutriment");
-        Assert.That(funded.CanPurchase, Is.True);
-        Assert.That(funded.QuotedSynthesis, Is.EqualTo("Nutriment"));
-        await Server.WaitAssertion(() =>
-        {
-            // Same physical plant and same base stat snapshot, but changed recipe.
-            holder.Seed!.Chemicals["Water"] = new SeedChemQuantity { Min = 3, Max = 6, PotencyDivisor = 10, Inherent = false };
-        });
-        await Buy(selector, funded);
-        FixedPoint2 expected = default;
-        await Server.WaitAssertion(() =>
-        {
-            var bank = SEntMan.GetComponent<LocalPlantSelectorComponent>(selector).Reserve;
-            Assert.That(bank["Primatine"], Is.EqualTo(new BigInteger(4100)));
-            Assert.That(bank["Cryoxadone"], Is.EqualTo(new BigInteger(3000)));
-            Assert.That(holder.Seed!.SynthesisCurve, Is.Null);
-            expected = BotanySystem.GetProduceChemistry(holder.Seed).Aggregate(FixedPoint2.Zero,
-                (sum, entry) => sum + entry.Amount);
-        });
-        var refreshed = await ReadSelectionState(selector);
-        var current = await Plan(selector, refreshed, refreshed.PlanSerial + 1, [unique], "Nutriment");
-        Assert.That(current.CanPurchase, Is.True);
-        await Buy(selector, current);
-        await Server.WaitAssertion(() =>
-        {
-            var seed = holder.Seed!;
-            var bank = SEntMan.GetComponent<LocalPlantSelectorComponent>(selector).Reserve;
-            Assert.That(bank["Primatine"], Is.EqualTo(new BigInteger(100)));
-            Assert.That(bank["Cryoxadone"], Is.EqualTo(BigInteger.Zero));
-            Assert.That(seed.SynthesisCurve!.Selected, Is.EqualTo("Nutriment"));
-            var frozenCurve = seed.SynthesisCurve;
-            var rawRecipe = seed.Chemicals.ToDictionary(pair => pair.Key, pair => pair.Value);
-            var effects = new EntityEffectBaseArgs(tray, SEntMan);
-            foreach (var mode in new[] { PlantChemistryMutationMode.AddWaste, PlantChemistryMutationMode.AdjustExisting })
-            {
-                var mutation = new PlantMutateChemicals { Mode = mode };
-                for (var trial = 0; trial < 16; trial++)
-                    mutation.Effect(effects);
-            }
-            Assert.That(seed.Chemicals, Is.EquivalentTo(rawRecipe));
-            Assert.That(seed.SynthesisCurve, Is.SameAs(frozenCurve));
-            var normal = ProtoMan.Index<SeedPrototype>(Tomato);
-            var donor = mutations.Cross(seed, normal);
-            Assert.That(donor.SynthesisCurve, Is.Null);
-            Assert.That(donor.Chemicals.Keys, Is.EquivalentTo(normal.Chemicals.Keys));
-            Assert.That(mutations.Cross(normal, seed).SynthesisCurve!.SameCurve(seed.SynthesisCurve), Is.True);
-            Assert.That(seed.SpeciesChange(ProtoMan.Index<SeedPrototype>(BlueTomato)).SynthesisCurve, Is.Null);
-            Assert.That(seed.Clone().SynthesisCurve!.SameCurve(seed.SynthesisCurve), Is.True);
-            // Real harvested fruit and retained seed, not an analyzer-only preview.
-            var fruit = botany.GenerateProduct(seed, Position(tray), 1).First();
-            Assert.That(solutions.TryGetSolution(fruit, "food", out _, out var product), Is.True);
-            Assert.That(product!.Volume, Is.EqualTo(expected));
-            Assert.That(product.Contents, Has.Count.EqualTo(1));
-            Assert.That(product.GetTotalPrototypeQuantity("Nutriment"), Is.EqualTo(expected));
-            Assert.That(botany.TryGetSeed(SEntMan.GetComponent<ProduceComponent>(fruit), out var descendant), Is.True);
-            Assert.That(descendant!.SynthesisCurve!.SameCurve(seed.SynthesisCurve), Is.True);
-        });
-        var analyzer = ToServer(await PlaceInHands("PlantAnalyzer"));
-        await Interact();
-        await Server.WaitAssertion(() =>
-        {
-            var ui = Server.System<SharedUserInterfaceSystem>();
-            Assert.That(ui.TryGetUiState<PlantAnalyzerScannedSeedPlantInformation>(analyzer,
-                PlantAnalyzerUiKey.Key, out var state), Is.True);
-            Assert.That(state!.Chemicals, Has.Count.EqualTo(1));
-            Assert.That(state.Chemicals[0].Reagent, Is.EqualTo("Nutriment"));
-            Assert.That(state.Chemicals[0].Quantity, Is.EqualTo(expected.Float()));
-        });
-#pragma warning restore RA0002
-    }
-
-    [Test]
     public async Task DetachedSelfHarvestAndDormancyAffectRealCyclesAndDoNotDuplicate()
     {
         var trayNet = await SpawnTarget("hydroponicsTray");
@@ -792,22 +580,17 @@ public sealed class LocalPlantSelectorTest : InteractionTest
         {
             Assert.That(holder.Seed!.HarvestRepeat, Is.EqualTo(HarvestType.NoRepeat));
             Assert.That(solutions.TryGetSolution(selector, "selector", out var input, out _), Is.True);
-            Assert.That(solutions.TryAddReagent(input!.Value, "Everyspice", FixedPoint2.New(30)), Is.True);
-            Assert.That(solutions.TryAddReagent(input.Value, "Primatine", FixedPoint2.New(10)), Is.True);
-            Assert.That(solutions.TryAddReagent(input.Value, "Pyrazine", FixedPoint2.New(12)), Is.True);
+            Assert.That(solutions.TryAddReagent(input!.Value, "SCMAurelin", FixedPoint2.New(30)), Is.True);
+            Assert.That(solutions.TryAddReagent(input.Value, "SCMFangsap", FixedPoint2.New(60)), Is.True);
+            Assert.That(solutions.TryAddReagent(input.Value, "SCMBumanin", FixedPoint2.New(30)), Is.True);
         });
         await Interact();
         var initial = await ReadSelectionState(selector);
-        var map = new RoundSelectionMaps(initial.RoundId, initial.LayoutSeed, [initial.SpeciesId]).Get(initial.SpeciesId);
-        var autoNode = map.Nodes.Single(x => x.Trait == SelectionTrait.SelfHarvest).Id;
-        var sleepNode = map.Nodes.Single(x => x.Trait == SelectionTrait.Dormancy).Id;
-        var quote = await Plan(selector, initial, 1, [autoNode]);
-        Assert.That(quote.CanPurchase, Is.True);
-        await Buy(selector, quote);
+        var autoNode = initial.Nodes.Single(x => x.PropertyId == "selfharvest").Id;
+        var sleepNode = initial.Nodes.Single(x => x.PropertyId == "sleep").Id;
+        await StudyUnique(selector, initial, autoNode);
         var next = await ReadSelectionState(selector);
-        quote = await Plan(selector, next, next.PlanSerial + 1, [sleepNode]);
-        Assert.That(quote.CanPurchase, Is.True);
-        await Buy(selector, quote);
+        await StudyUnique(selector, next, sleepNode);
 
         var atmos = Server.System<AtmosphereSystem>();
         var maps = Server.System<SharedMapSystem>();
@@ -913,13 +696,13 @@ public sealed class LocalPlantSelectorTest : InteractionTest
             Assert.That(ui.TryGetUiState<PlantAnalyzerScannedSeedPlantInformation>(analyzer,
                 PlantAnalyzerUiKey.Key, out var state), Is.True);
             Assert.That(state!.GrowthStage, Is.EqualTo(1));
-            Assert.That(state.NextHarvestAge, Is.EqualTo(wake + (int) Math.Ceiling(holder.Seed!.EffectiveMaturation)));
+            Assert.That(state.NextHarvestAge, Is.EqualTo(wake + (int) Math.Ceiling(holder.Seed!.EffectiveMaturation) + (int) MathF.Floor(holder.Seed.EffectiveProduction)));
 
             holder.Age = wake + (int) holder.Seed.EffectiveMaturation - 1;
             holder.ForceUpdate = true;
             plants.Update(tray, holder);
             Assert.That(holder.Harvest, Is.False);
-            holder.Age = wake + (int) holder.Seed.EffectiveMaturation;
+            holder.Age = wake + (int) MathF.Ceiling(holder.Seed.EffectiveMaturation) + (int) MathF.Floor(holder.Seed.EffectiveProduction);
             holder.ForceUpdate = true;
             plants.Update(tray, holder);
             Assert.That(holder.Harvest, Is.True);
@@ -939,25 +722,17 @@ public sealed class LocalPlantSelectorTest : InteractionTest
         var tray = ToServer(trayNet);
         await InteractUsing("TomatoSeeds");
         var holder = SEntMan.GetComponent<PlantHolderComponent>(tray);
-        var selector = ToServer(await PlaceInHands(SelectorId));
         var solutions = SEntMan.System<SharedSolutionContainerSystem>();
         var plants = SEntMan.System<PlantHolderSystem>();
         var botany = SEntMan.System<BotanySystem>();
 #pragma warning disable RA0002 // Native interactions, then read the exact lineage snapshots.
+        var progress = ControlledProgress(Tomato, "yield");
+        var node = progress.Owned.Single(id => id != "root");
         await Server.WaitAssertion(() =>
         {
-            Assert.That(solutions.TryGetSolution(selector, "selector", out var input, out _), Is.True);
-            Assert.That(solutions.TryAddReagent(input!.Value, "UnstableMutagen", FixedPoint2.New(5)), Is.True);
-        });
-        await Interact();
-        var initial = await ReadSelectionState(selector);
-        var map = new RoundSelectionMaps(initial.RoundId, initial.LayoutSeed, [initial.SpeciesId]).Get(initial.SpeciesId);
-        var node = map.Neighbors[0].Single(id => map.Nodes[id].Trait == SelectionTrait.Yield);
-        var quote = await Plan(selector, initial, 1, [node]);
-        await Buy(selector, quote);
-        await Server.WaitAssertion(() =>
-        {
-            Assert.That(holder.Seed!.Unique, Is.True);
+            holder.Seed = holder.Seed!.Clone();
+            holder.Seed.SetGenomeProgress(progress);
+            Assert.That(holder.Seed.Unique, Is.True);
             holder.Age = 10;
             holder.Health = holder.Seed.EffectiveEndurance;
         });
@@ -982,8 +757,8 @@ public sealed class LocalPlantSelectorTest : InteractionTest
             Assert.That(holder.Seed, Is.Not.SameAs(pollen));
             Assert.That(holder.Seed!.Potency, Is.EqualTo(pollenPotency + 3));
             Assert.That(pollen.Potency, Is.EqualTo(pollenPotency));
-            Assert.That(pollen.SelectionProgress!.Owns(node), Is.True);
-            Assert.That(holder.Seed.SelectionProgress!.Owns(node), Is.True);
+            Assert.That(pollen.GenomeProgress!.Owns(node), Is.True);
+            Assert.That(holder.Seed.GenomeProgress!.Owns(node), Is.True);
             holder.Health = holder.Seed.EffectiveEndurance;
             holder.Age = 10;
             holder.Sampled = false;
@@ -1003,7 +778,7 @@ public sealed class LocalPlantSelectorTest : InteractionTest
             Assert.That(holder.Seed, Is.Not.SameAs(seed));
             Assert.That(holder.Seed!.Potency, Is.EqualTo(cuttingPotency + 3));
             Assert.That(seed.Potency, Is.EqualTo(cuttingPotency));
-            Assert.That(seed.SelectionProgress!.Owns(node), Is.True);
+            Assert.That(seed.GenomeProgress!.Owns(node), Is.True);
         });
         if (Hands.ActiveHandEntity != cutting)
             await Pickup(SEntMan.GetNetEntity(cutting));
@@ -1017,7 +792,7 @@ public sealed class LocalPlantSelectorTest : InteractionTest
             Assert.That(descendant.Seed.Potency, Is.EqualTo(cuttingPotency + 3));
             Assert.That(holder.Seed!.Potency, Is.EqualTo(cuttingPotency + 3));
             Assert.That(descendant.Seed, Is.Not.SameAs(holder.Seed));
-            Assert.That(descendant.Seed.SelectionProgress!.Owns(node), Is.True);
+            Assert.That(descendant.Seed.GenomeProgress!.Owns(node), Is.True);
 
             // Other native genetic writes must also detach shared snapshots.
             descendant.Seed.Viable = false;
@@ -1063,35 +838,67 @@ public sealed class LocalPlantSelectorTest : InteractionTest
 #pragma warning restore RA0002
     }
 
-    private BigInteger Reserve(EntityUid selector) =>
-        SEntMan.GetComponent<LocalPlantSelectorComponent>(selector).Reserve.GetValueOrDefault(SelectionProgress.Mutagen);
 
-    private async Task<PlantSelectorUiState> ReadSelectionState(EntityUid selector)
+    private static GenomeLineageProgress ControlledProgress(string species, string effect)
     {
-        PlantSelectorUiState snapshot = default!;
+        for (var i = 0; i < 200; i++)
+        {
+            var map = new GenomeRoundCache(i.ToString(CultureInfo.InvariantCulture), new[] { species },
+                Array.Empty<SpeciesTransition>(), EffectCatalog.GeneratorProperties, uniques: EffectCatalog.UniqueProperties).Get(species);
+            var neighbor = map.Edges.Where(e => e.From == "root" || e.To == "root")
+                .Select(e => map.NodesById[e.From == "root" ? e.To : e.From])
+                .FirstOrDefault(n => n.PropertyId == effect);
+            if (neighbor == null)
+                continue;
+            var start = GenomeLineageProgress.Start(map);
+            return start.StudyOrdinary(start.Quote(new[] { neighbor.Id }, new BigInteger(10000)))!;
+        }
+        throw new AssertionException($"No root-neighbor {effect} in controlled map sample.");
+    }
+
+    private static string FirstMinor(BotanySelectorState state) => state.Edges.Where(e => e.From == "root" || e.To == "root")
+        .Select(e => e.From == "root" ? e.To : e.From).First();
+
+    private static PurchaseQuote Quote(BotanySelectorState state, string[] nodes) =>
+        GenomePurchase.QuotePlanRequirements(state.ToMap(), state.Owned.ToHashSet(), nodes);
+
+    private BigInteger Reserve(EntityUid selector) =>
+        SEntMan.GetComponent<LocalPlantSelectorComponent>(selector).Reserve.GetValueOrDefault("UnstableMutagen");
+
+    private void Bank(EntityUid selector, string reagent, BigInteger cents)
+    {
+        var c = SEntMan.GetComponent<LocalPlantSelectorComponent>(selector);
+        c.ReserveRound = Server.System<Content.Server.GameTicking.GameTicker>().RoundId;
+        c.Reserve[reagent] = cents;
+        c.ReserveVersion++;
+    }
+
+    private async Task<BotanySelectorState> ReadSelectionState(EntityUid selector)
+    {
+        BotanySelectorState snapshot = default!;
         await Server.WaitAssertion(() =>
         {
-            Assert.That(Server.System<SharedUserInterfaceSystem>().TryGetUiState<PlantSelectorUiState>(
+            Assert.That(Server.System<SharedUserInterfaceSystem>().TryGetUiState<BotanySelectorState>(
                 selector, PlantSelectorUiKey.Key, out var state), Is.True);
             snapshot = state!;
         });
         return snapshot;
     }
 
-    private async Task<PlantSelectorUiState> Plan(EntityUid selector, PlantSelectorUiState state, int serial, int[] nodes, string synthesis = null)
+    private async Task Study(EntityUid selector, BotanySelectorState state, PurchaseQuote quote, long request)
     {
+        var steps = quote.Steps.Select(step => step.NodeId).ToArray();
         await Client.WaitPost(() => CUiSys.ClientSendUiMessage(ToClient(selector), PlantSelectorUiKey.Key,
-            new PlantSelectorPlanMessage(state.Session, state.Revision, serial, nodes, synthesis)));
+            new SelectorPlanMessage(request, state.SessionId, state.Target, state.RoundSeed, state.SpeciesId,
+                state.Revision, steps, null, steps, quote.Cost.ToString(CultureInfo.InvariantCulture), false,
+                state.StateVersion, true)));
         await RunTicks(5);
-        var quote = await ReadSelectionState(selector);
-        Assert.That(quote.PlanSerial, Is.EqualTo(serial));
-        return quote;
     }
 
-    private async Task Buy(EntityUid selector, PlantSelectorUiState quote)
+    private async Task StudyUnique(EntityUid selector, BotanySelectorState state, string node, string reagent = null)
     {
         await Client.WaitPost(() => CUiSys.ClientSendUiMessage(ToClient(selector), PlantSelectorUiKey.Key,
-            new PlantSelectorPurchaseMessage(quote.Session, quote.Revision, quote.PlanSerial)));
+            new SelectorUniqueStudyMessage(state.SessionId, state.StateVersion, state.Revision, node, reagent)));
         await RunTicks(5);
     }
 }

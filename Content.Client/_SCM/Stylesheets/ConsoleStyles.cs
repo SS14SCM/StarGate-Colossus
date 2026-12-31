@@ -109,6 +109,10 @@ public static class ConsoleStyles
             Element<Label>().Class(HeaderLabel)
                 .Prop(Label.StylePropertyFont, LobbyHudStyles.UiFont(resCache, 9))
                 .Prop(Label.StylePropertyFontColor, HudPalette.Fg),
+            // SCM-start: RichTextLabel uses its own type and the same console font.
+            Element<RichTextLabel>().Class(HeaderLabel)
+                .Prop(Label.StylePropertyFont, LobbyHudStyles.UiFont(resCache, 9)),
+            // SCM-end
 
             Element<LineEdit>().Class(Input)
                 .Prop(LineEdit.StylePropertyStyleBox, input)
@@ -201,6 +205,12 @@ public static class ConsoleStyles
             Element<Label>().Class(Value)
                 .Prop(Label.StylePropertyFont, LobbyHudStyles.MonoMediumFont(resCache, 9))
                 .Prop(Label.StylePropertyFontColor, HudPalette.Cream),
+            // SCM-start: Rich text colors stay in the formatted message; only inherit the font.
+            Element<RichTextLabel>().Class(Caption)
+                .Prop(Label.StylePropertyFont, LobbyHudStyles.MonoFont(resCache, 8)),
+            Element<RichTextLabel>().Class(Value)
+                .Prop(Label.StylePropertyFont, LobbyHudStyles.MonoMediumFont(resCache, 9)),
+            // SCM-end
             Element<Label>().Class(Readout)
                 .Prop(Label.StylePropertyFont, LobbyHudStyles.MonoMediumFont(resCache, 30))
                 .Prop(Label.StylePropertyFontColor, HudPalette.Cream),

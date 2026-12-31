@@ -11,7 +11,7 @@ public sealed partial class SelectorReserveComponent : Component;
 public sealed partial class SharedSelectorReserveSystem : EntitySystem
 {
     public static ImmutableArray<string> Reagents { get; } =
-        [SelectionProgress.Mutagen, "Everyspice", "Primatine", "Pyrazine", "Cryoxadone"];
+        ImmutableArray.CreateRange(new string[] { "UnstableMutagen", "SCMAurelin", "SCMFangsap", "SCMBumanin" });
 
     public override void Initialize()
     {

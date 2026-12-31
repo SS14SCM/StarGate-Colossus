@@ -2,13 +2,15 @@ namespace Content.Server.Botany;
 
 public sealed partial class MutationSystem
 {
-    // Botanical species reagents. Their native sources are validated by SpeciesChemistryTest.
-    // They are not a portable gene. Other (including ordinary medicinal) reagents remain transferable.
+    // Backstop for random waste tables. Actual swab protection belongs to a quantity's
+    // SpeciesOnly marker; an ordinary reagent with the same ID is not a species gene.
     internal static bool IsSpeciesOnlyChemical(string reagent) => reagent is
         "MuteToxin" or                // mimana
         "FrostOil" or                 // chilly pepper
         "Omnizine" or                 // ambrosia deus
         "PolypyryliumOligomers" or    // spaceman's trumpet
         "Phlogiston" or               // pyrotton
-        "Artifexium";                 // anomaly berry
+        "Artifexium" or                // anomaly berry
+        "SCMAurelin" or "SCMFangsap" or "SCMBumanin" or "BananaHonk" or
+        "Stimulants" or "SCMBotanicalThermogel";
 }

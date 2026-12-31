@@ -33,6 +33,24 @@ public sealed class WasteMutationTest
     private static IReadOnlyDictionary<string, SeedChemQuantity> Chemistry(SeedData seed) => seed.Chemicals;
 
     [Test]
+    public void FractionalNativeAndAcquiredQuantitiesUseExactLagoonSteps()
+    {
+        var native = new SeedChemQuantity { Min = 0.5, Max = 3, PotencyDivisor = 40, SpeciesOnly = true };
+        var decreased = PlantChemistryMutationRules.Adjust(native, 0, false, false);
+        Assert.That(decreased.Min.Float(), Is.EqualTo(0.5f));
+        var increased = PlantChemistryMutationRules.Adjust(decreased, 0, true, false);
+        Assert.That(increased.Min.Float(), Is.EqualTo(1f));
+        increased = PlantChemistryMutationRules.Adjust(increased, 0, true, false);
+        Assert.That(increased.Min.Float(), Is.EqualTo(1.5f));
+        Assert.That(PlantChemistryMutationRules.Adjust(increased, 0, true, false).Min.Float(), Is.EqualTo(1.5f));
+        Assert.That(PlantChemistryMutationRules.Adjust(native, 2, false, false).PotencyDivisor, Is.EqualTo(36f).Within(0.001f));
+        var ordinary = new SeedChemQuantity { Min = 1, Max = 3, PotencyDivisor = 35 };
+        Assert.That(PlantChemistryMutationRules.Adjust(ordinary, 0, false, false).Min.Float(), Is.EqualTo(0.5f));
+        ordinary.Inherent = false;
+        Assert.That(PlantChemistryMutationRules.Adjust(ordinary, 0, false, true).Min.Float(), Is.EqualTo(1f));
+    }
+
+    [Test]
     public async Task MutagenOnlyAddsNewWasteFromTheApprovedPool()
     {
         await using var pair = await PoolManager.GetServerClient(new PoolSettings { Destructive = true });
@@ -74,7 +92,7 @@ public sealed class WasteMutationTest
                 Assert.That(newFromFirst, Is.EquivalentTo(Trash));
                 Assert.That(acquired.Keys, Is.EquivalentTo(Trash));
                 Assert.That(eventual, Is.EquivalentTo(first), "A filled waste pool must stop adding/inflating chemicals.");
-                Assert.That(acquired.Values.All(x => x.Min == 1 && x.Max is >= 1 and <= 4 &&
+                Assert.That(acquired.Values.All(x => x.Min == 1 && x.Max >= 1 && x.Max <= 4 &&
                     x.PotencyDivisor is >= 30 and <= 100 && !x.Inherent), Is.True);
                 Assert.That(Chemistry(tomato).All(x => eventual[x.Key].Equals(x.Value)), Is.True);
             });
@@ -113,8 +131,8 @@ public sealed class WasteMutationTest
                 effects.Effect(args);
                 var ash = Chemistry(holder.Seed!)["Ash"];
                 ashChanged |= ash.Min != orig.Min || ash.Max != orig.Max || ash.PotencyDivisor != orig.PotencyDivisor;
-                Assert.That(ash.Min, Is.InRange(1, 2));
-                Assert.That(ash.Max, Is.InRange(ash.Min, 4));
+                Assert.That(ash.Min.Float(), Is.InRange(1f, 2f));
+                Assert.That(ash.Max.Float(), Is.InRange(ash.Min.Float(), 4f));
                 Assert.That(ash.PotencyDivisor, Is.GreaterThanOrEqualTo(5));
                 Assert.That(ash.Inherent, Is.False);
                 Assert.That(Chemistry(holder.Seed!).Count, Is.EqualTo(1));
@@ -159,7 +177,7 @@ public sealed class WasteMutationTest
                 holder.Seed = protos.Index(species);
                 plants.EnsureUniqueSeed(tray, holder);
                 var natural = Chemistry(holder.Seed!)[reagent];
-                Assert.That(natural.Min, Is.GreaterThanOrEqualTo(1), $"{species} originally guarantees at least one unit.");
+                Assert.That(natural.Min.Float(), Is.GreaterThanOrEqualTo(1f), $"{species} originally guarantees at least one unit.");
 #pragma warning disable RA0002 // Isolate normal native reagent, keeping its inherent marker and original quantity.
                 holder.Seed!.Chemicals.Clear();
                 holder.Seed.Chemicals.Add(reagent, natural);
@@ -171,9 +189,9 @@ public sealed class WasteMutationTest
                     var q = Chemistry(holder.Seed!)[reagent];
                     nativeChanged |= q.Min != natural.Min || q.Max != natural.Max || q.PotencyDivisor != natural.PotencyDivisor;
                     Assert.That(q.Inherent, Is.True);
-                    Assert.That(q.Min, Is.InRange(1, natural.Min + 1), $"{reagent}: must not lose positive output.");
-                    Assert.That(q.Max, Is.InRange(q.Min, natural.Max + 2));
-                    var step = Math.Max(1L, (long) Math.Round(natural.PotencyDivisor * 0.1d));
+                    Assert.That(q.Min.Float(), Is.InRange(1f, natural.Min.Float() + 1f), $"{reagent}: must not lose positive output.");
+                    Assert.That(q.Max.Float(), Is.InRange(q.Min.Float(), natural.Max.Float() + 2f));
+                    var step = natural.PotencyDivisor * 0.1f;
                     Assert.That(q.PotencyDivisor, Is.GreaterThanOrEqualTo(step));
                     Assert.That(Chemistry(holder.Seed!).Count, Is.EqualTo(1));
                 }

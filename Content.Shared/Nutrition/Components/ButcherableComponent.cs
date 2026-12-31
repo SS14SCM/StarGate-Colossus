@@ -13,6 +13,8 @@ namespace Content.Shared.Nutrition.Components
         [DataField("spawned", required: true)]
         public List<EntitySpawnEntry> SpawnedEntities = new();
 
+        [DataField] public bool SplitFoodSolution; // SCM
+
         [ViewVariables(VVAccess.ReadWrite), DataField("butcherDelay")]
         public float ButcherDelay = 8.0f;
 

@@ -2,7 +2,7 @@
   id: SCMLocalPlantSelector
   name: plant selector
   parent: BaseItem
-  description: Opens the selection map of a living plant. Fill with selection reagents and use on the tray.
+  description: Opens the selection map of a seed packet or living plant. It can be installed in a plant analyzer.
   components:
   - type: Sprite
     sprite: _SCM/Objects/Devices/plant_selector.rsi # SCM
@@ -27,6 +27,7 @@
     interfaces:
       enum.PlantSelectorUiKey.Key:
         type: PlantSelectorBoundUserInterface
+        interactionRange: 0 # SCM
 
 - type: latheRecipe
   id: SCMLocalPlantSelector

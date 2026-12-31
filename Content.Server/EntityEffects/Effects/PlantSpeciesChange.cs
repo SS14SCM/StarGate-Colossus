@@ -1,5 +1,6 @@
 using Content.Server.Botany;
 using Content.Server.Botany.Components;
+using Content.Server.Botany.Systems; // SCM
 using Content.Shared.EntityEffects;
 using Robust.Shared.Prototypes;
 using Robust.Shared.Random;
@@ -34,12 +35,7 @@ public sealed partial class PlantSpeciesChange : EntityEffect
             return;
         }
 
-        plantholder.Seed = plantholder.Seed.SpeciesChange(protoSeed);
-        // SCM-start
-        plantholder.OccupantRevision++;
-        plantholder.SelectionDormant = false;
-        plantholder.SelectionWakeAge = null;
-        // SCM-end
+        args.EntityManager.System<PlantHolderSystem>().TryChangeSpecies(args.TargetEntity, targetProto, plantholder); // SCM
     }
 
     protected override string? ReagentEffectGuidebookText(IPrototypeManager prototype, IEntitySystemManager entSys)

@@ -23,6 +23,11 @@ namespace Content.Shared.Lathe
         [DataField]
         public List<ProtoId<LatheRecipePackPrototype>> DynamicPacks = new();
 
+        // SCM-start: predicted refill checks for runtime hot-lathe upgrades.
+        [DataField, AutoNetworkedField]
+        public bool ThermogelCompatible;
+        // SCM-end
+
         /// <summary>
         /// The lathe's construction queue
         /// </summary>

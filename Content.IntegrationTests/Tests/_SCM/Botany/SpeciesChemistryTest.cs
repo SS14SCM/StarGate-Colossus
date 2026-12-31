@@ -88,6 +88,7 @@ public sealed class SpeciesChemistryTest
                 Assert.That(protos.EnumeratePrototypes<SeedPrototype>().Where(p => Chemistry(p).ContainsKey(reagent))
                     .Select(p => p.ID), Is.EquivalentTo(new[] { native.ID }));
                 var original = Chemistry(native)[reagent];
+                Assert.That(original.SpeciesOnly, Is.True);
 
                 // A differing amount in the same species must not be copied with pollen either.
                 donorHolder.Seed = native;

@@ -25,11 +25,12 @@ public sealed partial class PlantHolderSystem
     }
 
     private static void ApplyAtmosphericStress(PlantHolderComponent holder, SeedData seed,
-        GasMixture environment, float baseDamage, bool severeDue, bool dormant)
+        GasMixture environment, float baseDamage, bool severeDue, bool dormant, bool replacePressureDamage = false)
     {
         var pressure = environment.Pressure;
         var outsidePressure = MathF.Max(seed.LowPressureTolerance - pressure, pressure - seed.HighPressureTolerance);
-        var outsideHeat = MathF.Abs(environment.Temperature - seed.IdealHeat) - seed.HeatTolerance;
+        var range = seed.EffectiveHeatRange;
+        var outsideHeat = MathF.Max(range.Min - environment.Temperature, environment.Temperature - range.Max);
         holder.ImproperPressure = outsidePressure > 0;
         holder.ImproperHeat = outsideHeat > 0;
         if (!holder.ImproperPressure && !holder.ImproperHeat)
@@ -44,7 +45,7 @@ public sealed partial class PlantHolderSystem
 
         // Tiny deviations and care between exposure checks retain the native random 1–2 HP per violated axis.
         var heatDamage = AtmosphericAxisDamage(outsideHeat, baseDamage, severeDue, 2f, 38f, 2f);
-        var pressureDamage = AtmosphericAxisDamage(outsidePressure, baseDamage, severeDue, 5f, 70f, 2.25f);
+        var pressureDamage = replacePressureDamage ? 0f : AtmosphericAxisDamage(outsidePressure, baseDamage, severeDue, 5f, 70f, 2.25f);
         holder.Health -= MathF.Min(MaximumAtmosphericDamage, heatDamage + pressureDamage);
     }
 

@@ -40,6 +40,7 @@
   id: FoodCoffee
   description: Red berries encasing coffee beans.
   components:
+  - type: FoodProcessChemistry # SCM
   # SCM-start: produce stacks
   - type: Stack
     stackType: SCMProduceFoodCoffee

@@ -59,6 +59,10 @@
   - type: Sprite
     sprite: Structures/Storage/Crates/freezer.rsi
   - type: AntiRottingContainer
+  # SCM-start
+  - type: SCMFoodColdStorage
+    containerId: entity_storage
+  # SCM-end
   - type: ExplosionResistance
     damageCoefficient: 0.50
   - type: Construction

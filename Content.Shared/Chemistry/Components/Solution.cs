@@ -49,6 +49,10 @@ namespace Content.Shared.Chemistry.Components
         [DataField("canReact")]
         public bool CanReact { get; set; } = true;
 
+        // SCM-start: paid prepared foods must not craft extra food from their own contents.
+        [DataField] public bool PreventFoodCrafting { get; set; }
+        // SCM-end
+
         /// <summary>
         ///     Volume needed to fill this container.
         /// </summary>
@@ -173,6 +177,7 @@ namespace Content.Shared.Chemistry.Components
             Contents = solution.Contents.ShallowClone();
             Volume = solution.Volume;
             MaxVolume = solution.MaxVolume;
+            PreventFoodCrafting = solution.PreventFoodCrafting; // SCM
             Temperature = solution.Temperature;
             _heatCapacity = solution._heatCapacity;
             _heatCapacityDirty = solution._heatCapacityDirty;

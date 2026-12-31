@@ -3,6 +3,8 @@
     [ImplicitDataDefinitionForInheritors]
     public abstract partial class EntityInsertConstructionGraphStep : ConstructionGraphStep
     {
+        [DataField] public bool PrepareMeal { get; private set; } // SCM
+
         [DataField("store")] public string Store { get; private set; } = string.Empty;
 
         public abstract bool EntityValid(EntityUid uid, IEntityManager entityManager, IComponentFactory compFactory);

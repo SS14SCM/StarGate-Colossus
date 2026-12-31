@@ -66,17 +66,9 @@ public sealed partial class PlantHolderSystem
                 duration = prev.Duration + dt;
         }
 
-        if (duration >= HeatCultureDuration && _prototype.TryIndex(targetId, out var target))
-        {
-            // SpeciesChange keeps the mutation list; do not share it with pollen, produce or a prototype.
-            holder.Seed = seed.Clone().SpeciesChange(target);
-            holder.OccupantRevision++;
-            holder.SelectionDormant = false;
-            holder.SelectionWakeAge = null;
-            holder.HeatCulture = null;
-            UpdateSprite(ent.Owner, holder);
+        if (duration >= HeatCultureDuration && TryChangeSpecies(ent.Owner, targetId, holder))
             return;
-        }
+
         holder.HeatCulture = (grid, tile, cycle, now, duration);
     }
 }

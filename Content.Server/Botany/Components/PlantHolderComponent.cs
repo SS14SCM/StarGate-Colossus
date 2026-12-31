@@ -1,3 +1,4 @@
+using Content.Server.Botany.Systems; // SCM
 using Content.Shared.Chemistry.Components;
 using Robust.Shared.Serialization.TypeSerializers.Implementations.Custom;
 using Robust.Shared.Audio;
@@ -32,8 +33,19 @@ public sealed partial class PlantHolderComponent : Component
 
     // Transient: don't transfer an ongoing tile fire with saved trays or seeds.
     internal (EntityUid Grid, Vector2i Tile, int Cycle, TimeSpan Last, TimeSpan Duration)? HeatCulture;
+    // Runtime only, owned by this tray occupant, never by its genotype.
+    internal Dictionary<string, PlantExperimentProgress>? ExperimentProgress;
+    internal PlantExperimentRulePrototype? PendingExperiment;
+    internal TimeSpan? ExperimentPausedAt;
+    [DataField] public Content.Server._SCM.Botany.SCMHarvestBatch? PendingHarvestBatch;
+    internal EntityUid? PlantingCollector;
     public bool SelectionDormant;
     public int? SelectionWakeAge;
+    // Transient life-cycle counters, not genotype data.
+    public int SelectionHarvests;
+    public int SelectionReadyCycles;
+    public bool SelectionReadyObserved;
+    public int SelectionDeferredHalfTicks;
     // SCM-end
 
     /// <summary>

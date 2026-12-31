@@ -1,3 +1,7 @@
+using Content.Server._SCM.Botany; // SCM
+using Content.Server.Botany.Components; // SCM
+using Content.Server.Botany.Systems; // SCM
+using Content.Shared.Chemistry.Reagent; // SCM
 using Content.Server.Chemistry.Containers.EntitySystems; // Frontier
 using Content.Server.Construction; // Frontier
 using Content.Server.Kitchen.Components;
@@ -89,6 +93,9 @@ namespace Content.Server.Kitchen.EntitySystems
                 reagentGrinder.AudioStream = _audioSystem.Stop(reagentGrinder.AudioStream);
                 RemCompDeferred<ActiveReagentGrinderComponent>(uid);
 
+                if (!this.IsPowered(uid, EntityManager)) // SCM
+                    continue; // SCM: an interrupted program cannot process contents.
+
                 var inputContainer = _containerSystem.EnsureContainer<Container>(uid, SharedReagentGrinder.InputContainerId);
                 var outputContainer = _itemSlotsSystem.GetItemOrNull(uid, SharedReagentGrinder.BeakerSlotId);
                 if (outputContainer is null || !_solutionContainersSystem.TryGetFitsInDispenser(outputContainer.Value, out var containerSoln, out var containerSolution))
@@ -96,25 +103,27 @@ namespace Content.Server.Kitchen.EntitySystems
 
                 foreach (var item in inputContainer.ContainedEntities.ToList())
                 {
+                    if (!EntityManager.System<SCMFoodFreshnessSystem>().CanUseIngredient(item)) // SCM
+                        continue; // SCM
+
                     var solution = active.Program switch
                     {
                         GrinderProgram.Grind => GetGrindSolution(item),
-                        GrinderProgram.Juice => CompOrNull<ExtractableComponent>(item)?.JuiceSolution,
+                        GrinderProgram.Juice => GetJuiceSolution(item), // SCM
                         _ => null,
                     };
 
-                    if (solution is null)
+                    if (solution is null || solution.Volume <= FixedPoint2.Zero || !inputContainer.ContainedEntities.Contains(item)) // SCM
                         continue;
 
                     if (TryComp<StackComponent>(item, out var stack))
                     {
-                        var totalVolume = solution.Volume * stack.Count;
-                        if (totalVolume <= 0)
-                            continue;
+                        if (stack.Unlimited || stack.Count <= 0) // SCM
+                            continue; // SCM
 
                         // Maximum number of items we can process in the stack without going over AvailableVolume
-                        // We add a small tolerance, because floats are inaccurate.
-                        var fitsCount = (int) (stack.Count * FixedPoint2.Min(containerSolution.AvailableVolume / totalVolume + 0.01, 1));
+                        // SCM: fixed-point cents determine exact integral paid units.
+                        var fitsCount = Math.Min(stack.Count, containerSolution.AvailableVolume.Value / solution.Volume.Value); // SCM: exact units, no unpaid tolerance
                         if (fitsCount <= 0)
                             continue;
 
@@ -257,8 +266,8 @@ namespace Content.Server.Kitchen.EntitySystems
                 && _solutionContainersSystem.TryGetFitsInDispenser(outputContainer.Value, out _, out containerSolution)
                 && inputContainer.ContainedEntities.Count > 0)
             {
-                canGrind = inputContainer.ContainedEntities.All(CanGrind);
-                canJuice = inputContainer.ContainedEntities.All(CanJuice);
+                canGrind = inputContainer.ContainedEntities.Any(CanGrind);
+                canJuice = inputContainer.ContainedEntities.Any(CanJuice);
             }
 
             var state = new ReagentGrinderInterfaceState(
@@ -378,10 +387,10 @@ namespace Content.Server.Kitchen.EntitySystems
             SoundSpecifier? sound;
             switch (program)
             {
-                case GrinderProgram.Grind when inputContainer.ContainedEntities.All(CanGrind):
+                case GrinderProgram.Grind when inputContainer.ContainedEntities.Any(CanGrind):
                     sound = reagentGrinder.GrindSound;
                     break;
-                case GrinderProgram.Juice when inputContainer.ContainedEntities.All(CanJuice):
+                case GrinderProgram.Juice when inputContainer.ContainedEntities.Any(CanJuice):
                     sound = reagentGrinder.JuiceSound;
                     break;
                 default:
@@ -417,14 +426,35 @@ namespace Content.Server.Kitchen.EntitySystems
 
         private bool CanGrind(EntityUid uid)
         {
+            if (!EntityManager.System<SCMFoodFreshnessSystem>().CanUseIngredient(uid)) return false; // SCM
             var solutionName = CompOrNull<ExtractableComponent>(uid)?.GrindableSolution;
 
             return solutionName is not null && _solutionContainersSystem.TryGetSolution(uid, solutionName, out _, out _);
         }
 
+        // SCM-start: actual blood lineage fluid, never stock template replenishment.
+        private Solution? GetJuiceSolution(EntityUid uid)
+        {
+            var standard = CompOrNull<ExtractableComponent>(uid)?.JuiceSolution;
+            if (standard == null || !TryComp<ProduceComponent>(uid, out var produce) ||
+                !EntityManager.System<BotanySystem>().TryGetSeed(produce,out var seed) ||
+                seed.SpeciesId != "bloodTomato")
+                return standard;
+            var reagent = seed.SpeciesVariant ?? "Blood";
+            if (!_solutionContainersSystem.TryGetSolution(uid, produce.SolutionName, out _, out var actual))
+                return null;
+            var juice = new Solution();
+            foreach (var (id,amount) in actual.Contents)
+                if (id.Prototype.Id == reagent && amount > FixedPoint2.Zero)
+                    juice.AddReagent(new ReagentId(id.Prototype.Id, id.Data?.Select(data => data.Clone()).ToList()), amount);
+            return juice.Volume > FixedPoint2.Zero ? juice : null;
+        }
+        // SCM-end
+
         private bool CanJuice(EntityUid uid)
         {
-            return CompOrNull<ExtractableComponent>(uid)?.JuiceSolution is not null;
+            return EntityManager.System<SCMFoodFreshnessSystem>().CanUseIngredient(uid) && // SCM
+                GetJuiceSolution(uid) is not null;
         }
     }
 }

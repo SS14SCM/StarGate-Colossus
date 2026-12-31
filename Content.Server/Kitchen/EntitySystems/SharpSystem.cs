@@ -1,4 +1,7 @@
-﻿using Content.Server._SCM.Stacks; // SCM
+﻿using Content.Server._SCM.Botany; // SCM
+using Content.Server.Nutrition.Components; // SCM
+using Content.Server._SCM.Stacks; // SCM
+using Content.Server.Spawners; // SCM
 using Content.Server.Body.Systems;
 using Content.Server.Kitchen.Components;
 using Content.Server.Nutrition.EntitySystems;
@@ -58,7 +61,7 @@ public sealed partial class SharpSystem : EntitySystem
 
     private bool TryStartButcherDoafter(EntityUid knife, EntityUid target, EntityUid user)
     {
-        if (!TryComp<ButcherableComponent>(target, out var butcher))
+        if (!TryComp<ButcherableComponent>(target, out var butcher) || !EntityManager.System<SCMFoodFreshnessSystem>().CanUseIngredient(target)) // SCM
             return false;
 
         if (!TryComp<SharpComponent>(knife, out var sharp))
@@ -94,7 +97,8 @@ public sealed partial class SharpSystem : EntitySystem
 
     private void OnDoAfter(EntityUid uid, SharpComponent component, DoAfterEvent args)
     {
-        if (args.Handled || !TryComp<ButcherableComponent>(args.Args.Target, out var butcher))
+        if (args.Handled || !TryComp<ButcherableComponent>(args.Args.Target, out var butcher) ||
+            args.Args.Target is not { } target || !EntityManager.System<SCMFoodFreshnessSystem>().CanUseIngredient(target)) // SCM
             return;
 
         if (args.Cancelled)
@@ -116,11 +120,29 @@ public sealed partial class SharpSystem : EntitySystem
         var spawnEntities = EntitySpawnCollection.GetSpawns(butcher.SpawnedEntities, _robustRandom);
         var coords = _transform.GetMapCoordinates(args.Args.Target.Value);
         EntityUid popupEnt = default!;
+        List<EntityUid>? foodParts = butcher.SplitFoodSolution ? new() : null; // SCM
+        var spawnedProducts = new List<EntityUid>(); // SCM
         foreach (var proto in spawnEntities)
         {
             // distribute the spawned items randomly in a small radius around the origin
             popupEnt = Spawn(proto, coords.Offset(_robustRandom.NextVector2(0.25f)));
+            // SCM-start
+            foodParts?.Add(popupEnt);
+            spawnedProducts.Add(popupEnt);
+            if (HasComp<FoodComponent>(target) && !HasComp<MobStateComponent>(target))
+                EntityManager.System<SCMFoodFreshnessSystem>().StartSlicedFood(target, popupEnt);
+            // SCM-end
         }
+
+        if (foodParts is { Count: > 0 }) // SCM
+            EntityManager.System<FoodProcessChemistrySystem>().DivideFoodAcrossParts(target, foodParts); // SCM
+        // SCM-start: rare harvest reserves transfer only after ordinary food chemistry is divided.
+        foreach (var spawned in spawnedProducts)
+        {
+            var product = new EntityProductSpawnedEvent(spawned);
+            RaiseLocalEvent(target, ref product);
+        }
+        // SCM-end
 
         var hasBody = TryComp<BodyComponent>(args.Args.Target.Value, out var body);
 

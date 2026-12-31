@@ -11,6 +11,7 @@ public sealed partial class MutationSystem : EntitySystem
 {
     private static readonly ProtoId<RandomPlantMutationListPrototype> RandomPlantMutationsId = "RandomPlantMutations";
 
+    [Dependency] private BotanySpeciesVariantSystem _variants = default!; // SCM
     [Dependency] private IRobustRandom _robustRandom = default!;
     [Dependency] private IPrototypeManager _prototypeManager = default!;
     private RandomPlantMutationListPrototype _randomMutations = default!;
@@ -27,6 +28,8 @@ public sealed partial class MutationSystem : EntitySystem
     /// <param name="severity"></param>
     public void CheckRandomMutations(EntityUid plantHolder, ref SeedData seed, float severity)
     {
+        if (seed.Immutable || TryComp<Content.Server.Botany.Components.PlantHolderComponent>(plantHolder, out var holder) && holder.Dead)
+            return; // SCM
         foreach (var mutation in _randomMutations.mutations)
         {
             if (Random(Math.Min(mutation.BaseOdds * severity, 1.0f)))
@@ -37,11 +40,33 @@ public sealed partial class MutationSystem : EntitySystem
                     mutation.Effect.Effect(args);
                 }
                 // Stat adjustments do not persist by being an attached effect, they just change the stat.
-                if (mutation.Persists && !seed.Mutations.Any(m => m.Name == mutation.Name))
-                    seed.Mutations.Add(mutation);
+                // SCM-start: Lagoon reversible slippery trait, with the original ultra-rare
+                // independent deletion roll after a successful ordinary mutation event.
+                UpdatePersistedMutation(seed.Mutations, mutation);
+                if (!seed.SynthesisLocked && !seed.Immutable &&
+                    PlantChemistryMutationRules.RareDeletion(_robustRandom.Next))
+                {
+                    // Preserve species identity even if the donor would choose that key.
+                    var ids = seed.Chemicals.Where(pair => !pair.Value.SpeciesOnly).Select(pair => pair.Key).ToArray();
+                    if (ids.Length > 0)
+                        seed.Chemicals.Remove(_robustRandom.Pick(ids));
+                }
+                // SCM-end
             }
         }
     }
+
+    // SCM-start
+    public static void UpdatePersistedMutation(List<RandomPlantMutation> mutations, RandomPlantMutation mutation)
+    {
+        if (!mutation.Persists)
+            return;
+        if (mutation.Name == "Slippery" && mutations.RemoveAll(m => m.Name == mutation.Name) > 0)
+            return;
+        if (mutations.All(m => m.Name != mutation.Name))
+            mutations.Add(mutation);
+    }
+    // SCM-end
 
     /// <summary>
     /// Checks all defined mutations against a seed to see which of them are applied.
@@ -62,8 +87,8 @@ public sealed partial class MutationSystem : EntitySystem
         SeedData result = b.Clone();
 
         // SCM-start
-        if (a.SynthesisCurve == null && b.SynthesisCurve == null)
-            CrossChemicals(ref result.Chemicals, a.Chemicals);
+        if (!a.SynthesisLocked && !b.SynthesisLocked)
+            CrossChemicals(ref result.Chemicals, _variants.FilterPollen(result, a.Chemicals));
         // SCM-end
 
         CrossFloat(ref result.NutrientConsumption, a.NutrientConsumption);
@@ -120,13 +145,15 @@ public sealed partial class MutationSystem : EntitySystem
         // Go through chemicals from the pollen in swab
         foreach (var otherChem in other)
         {
-            if (IsSpeciesOnlyChemical(otherChem.Key)) // SCM
+            if (otherChem.Value.SpeciesOnly) // SCM
                 continue; // SCM: a pollen sample cannot carry or change this reagent.
 
             // if both have same chemical, randomly pick potency ratio from the two.
             // SCM-start
             if (val.TryGetValue(otherChem.Key, out var value))
             {
+                if (value.SpeciesOnly)
+                    continue;
                 var inherited = Random(0.5f) ? otherChem.Value : value;
                 // The amount may come from the pollen, but native/acquired status belongs to the recipient.
                 inherited.Inherent = value.Inherent;
@@ -153,7 +180,7 @@ public sealed partial class MutationSystem : EntitySystem
         // if the target plant has chemical that the pollen in swab does not, 50% chance to remove it.
         foreach (var thisChem in val)
         {
-            if (!IsSpeciesOnlyChemical(thisChem.Key) && !other.ContainsKey(thisChem.Key)) // SCM
+            if (!thisChem.Value.SpeciesOnly && !other.ContainsKey(thisChem.Key)) // SCM
             {
                 if (Random(0.5f))
                 {

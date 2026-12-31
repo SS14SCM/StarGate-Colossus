@@ -1,14 +1,16 @@
 using Content.Server.Botany.Components;
 using Content.Shared.Botany; // SCM
+using Content.Shared._SCM.Botany.Selection.Effects; // SCM
 using Content.Shared.Chemistry.Components; // SCM
 using Content.Shared.EntityEffects;
 using Content.Shared.FixedPoint;
+using System.Linq; // SCM
 
 namespace Content.Server.Botany.Systems;
 
 public sealed partial class BotanySystem
 {
-    public void ProduceGrown(EntityUid uid, ProduceComponent produce)
+    public void ProduceGrown(EntityUid uid, ProduceComponent produce, PlantSelectionHarvestContext? selection = null) // SCM
     {
         if (!TryGetSeed(produce, out var seed))
             return;
@@ -29,32 +31,52 @@ public sealed partial class BotanySystem
             return;
 
         solutionContainer.RemoveAllSolution();
-        foreach (var (chem, amount) in GetProduceChemistry(seed)) // SCM
+        foreach (var (chem, amount) in GetProduceChemistry(seed, selection?.PriorHarvests, selection?.ModerateToxins)) // SCM
         {
+            if (amount <= FixedPoint2.Zero || (long) solutionContainer.MaxVolume.Value + amount.Value > int.MaxValue) // SCM
+                continue; // SCM
             solutionContainer.MaxVolume += amount;
             solutionContainer.AddReagent(chem, amount);
         }
     }
 
     // SCM-start
-    public static IEnumerable<(string Reagent, FixedPoint2 Amount)> GetProduceChemistry(SeedData seed)
+    public static IEnumerable<(string Reagent, FixedPoint2 Amount)> GetProduceChemistry(SeedData seed,
+        int? priorHarvests = null, bool? moderateToxins = null)
     {
-        if (seed.SynthesisCurve is { } curve)
+        var derived = GetLearnedChemistry(seed, priorHarvests, moderateToxins);
+        if (derived != null)
         {
-            if (curve.TryAmount(seed.EffectivePotency, out var amount))
-                yield return (curve.Selected, amount);
+            foreach (var amount in derived)
+                yield return amount;
             yield break;
         }
 
         foreach (var (chem, quantity) in seed.Chemicals)
+            if (quantity.TryAmount(seed.EffectivePotency, out var amount))
+                yield return (chem, amount);
+    }
+
+    private static (string Reagent, FixedPoint2 Amount)[]? GetLearnedChemistry(SeedData seed,
+        int? priorHarvests, bool? moderateToxins)
+    {
+        if (seed.GenomeProgress is not { } progress || progress.Owned.Count <= 1)
+            return null;
+        try
         {
-            var amount = FixedPoint2.New(quantity.Min);
-            if (quantity.PotencyDivisor > 0 && seed.EffectivePotency > 0)
-                amount += FixedPoint2.New(seed.EffectivePotency / quantity.PotencyDivisor);
-            amount = FixedPoint2.New(MathHelper.Clamp(amount.Float(), quantity.Min, quantity.Max));
-            yield return (chem, amount);
+            var forecast = GameGenomeAdapter.Forecast(seed.CaptureGenomeBaseline(), progress.Map, progress.Learned,
+                priorHarvests, moderateToxins);
+            if (forecast.IgnoredStaleSelection || forecast.ChemistryAllocationUnavailable ||
+                forecast.AllocatedReagents == null || (float)forecast.Projected.Potency != seed.EffectivePotency)
+                return null;
+            return forecast.AllocatedReagents.Select(r => (r.Id, r.Amount)).ToArray();
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or OverflowException)
+        {
+            return null;
         }
     }
+
     // SCM-end
 
     // SCM-start: produce stacks
@@ -70,6 +92,7 @@ public sealed partial class BotanySystem
         produce.Seed = sourceProduce.Seed;
         produce.SeedId = sourceProduce.SeedId;
         ProduceGrown(target, produce);
+        _harvestLimit.CopyGrownMarker(source, target); // SCM
 
         if (sourceProduce.Seed != null)
             _appearance.SetData(target, ProduceVisuals.Potency, sourceProduce.Seed.EffectivePotency); // SCM

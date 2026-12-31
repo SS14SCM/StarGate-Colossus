@@ -101,6 +101,11 @@ namespace Content.Server.Lathe
             SubscribeLocalEvent<LatheComponent, RefreshPartsEvent>(OnPartsRefresh);
             SubscribeLocalEvent<LatheComponent, UpgradeExamineEvent>(OnUpgradeExamine);
 
+            // SCM-start
+            SubscribeLocalEvent<LatheHeatProducingComponent, ComponentStartup>(OnThermogelHeatStartup);
+            SubscribeLocalEvent<LatheHeatProducingComponent, ComponentShutdown>(OnThermogelHeatShutdown);
+            // SCM-end
+
             // Mono
             SubscribeLocalEvent<LatheComponent, SignalReceivedEvent>(OnSignalReceived);
             SubscribeLocalEvent<LatheHeatProducingComponent, ExaminedEvent>(OnHeatExamine);
@@ -178,7 +183,12 @@ namespace Content.Server.Lathe
                 if (!HasComp<LatheProducingComponent>(uid))
                     continue;
 
-                var heatPerTile = heatComp.EnergyPerSecond / _environments.Count;
+                // SCM-start: never spend coolant on immutable vacuum, an idle machine, or a paused hot lathe.
+                var energy = _environments.Exists(static mix => !mix.Immutable && mix.TotalMoles > 0)
+                    ? ReduceHeatWithThermogel((uid, heatComp))
+                    : heatComp.EnergyPerSecond;
+                var heatPerTile = energy / _environments.Count;
+                // SCM-end
                 foreach (var env in _environments)
                 {
                     _atmosphere.AddHeat(env, heatPerTile);
@@ -644,6 +654,10 @@ namespace Content.Server.Lathe
         {
             args.AddPercentageUpgrade("lathe-component-upgrade-speed", 1 / component.FinalTimeMultiplier);
             args.AddPercentageUpgrade("lathe-component-upgrade-material-use", component.FinalMaterialUseMultiplier);
+            // SCM-start
+            if (TryComp<LatheHeatProducingComponent>(uid, out var heat))
+                AppendThermogelUpgradeInfo((uid, heat), args);
+            // SCM-end
         }
 
         // Mono

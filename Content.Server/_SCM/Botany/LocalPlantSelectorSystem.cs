@@ -8,6 +8,13 @@ using Content.Server.Botany.Systems;
 using Content.Server.GameTicking;
 using Content.Server.Popups;
 using Content.Shared._SCM.Botany.Selection;
+using Content.Shared._SCM.Botany.Selection.Effects;
+using Content.Shared._SCM.Botany.Selection.Map;
+using Content.Shared._Mono.PlantAnalyzer;
+using Content.Server._Mono.Botany.PlantAnalyzer;
+using Content.Shared._SCM.Botany;
+using Content.Shared.Containers.ItemSlots;
+using System.Diagnostics.CodeAnalysis;
 using Content.Shared.ActionBlocker;
 using Content.Shared.Chemistry.EntitySystems;
 using Content.Shared.Chemistry.Components;
@@ -28,35 +35,29 @@ namespace Content.Server._SCM.Botany;
 [RegisterComponent]
 public sealed partial class LocalPlantSelectorComponent : Component
 {
-    public EntityUid? User, Target;
-    public SeedData? Sample;
-    public SelectionProgress? Progress;
-    public SelectorSampleStats SampleStats;
-    public ulong OccupantRevision;
-    public int Session;
-    public int Serial;
-    public int[] Plan = [];
-    public SelectionQuote? Quote;
-    public string? PlanSynthesis;
-    public SelectionSynthesisCurve? QuoteCurve;
-    // Integer hundredths retain exact amounts even beyond the physical solution's representable range.
+    // Exact hundredths, independent of FixedPoint2's physical transfer capacity.
     public readonly Dictionary<string, BigInteger> Reserve = new();
     public int ReserveRound = -1;
-    public ulong ReserveVersion, PublishedReserveVersion;
-    public TimeSpan NextRefresh;
+    public ulong ReserveVersion;
 }
-
-public readonly record struct SelectorSampleStats(int Yield, float Endurance, float Lifespan,
-    float Maturation, float Production, float Potency);
 
 public sealed partial class LocalPlantSelectorSystem : EntitySystem
 {
     private static readonly IReadOnlyList<string> BankedReagents = SharedSelectorReserveSystem.Reagents;
+    private const string Mutagen = "UnstableMutagen";
     private const string Reservoir = "selector";
     private const string Outlet = "return";
+    private const string SelectorSlot = "plant-selector-module";
+    private const PlantSelectorUiKey Key = PlantSelectorUiKey.Key;
     private static readonly FixedPoint2 TransferBatch = FixedPoint2.New(1000);
-    private const string StatusChanged = "scm-selector-status-changed-target";
-    private const string StatusPurchased = "scm-selector-status-purchased";
+
+    // Lagoon recipes, deliberately tied to the adapted real species output IDs.
+    private static readonly Dictionary<string, Dictionary<string, int>> UniqueCosts = new(StringComparer.Ordinal)
+    {
+        ["selfharvest"] = new() { ["SCMAurelin"] = 3000, ["SCMFangsap"] = 3000 },
+        ["sleep"] = new() { ["SCMFangsap"] = 3000, ["SCMBumanin"] = 3000 },
+        ["synthesis"] = new() { ["SCMAurelin"] = 6000, ["SCMFangsap"] = 6000, ["SCMBumanin"] = 6000 },
+    };
 
     [Dependency] private SharedSolutionContainerSystem _solutions = default!;
     [Dependency] private SolutionTransferSystem _transfer = default!;
@@ -66,15 +67,41 @@ public sealed partial class LocalPlantSelectorSystem : EntitySystem
     [Dependency] private SharedInteractionSystem _interaction = default!;
     [Dependency] private ActionBlockerSystem _action = default!;
     [Dependency] private IGameTiming _timing = default!;
-    [Dependency] private IRobustRandom _random = default!;
     [Dependency] private IPrototypeManager _prototypes = default!;
     [Dependency] private GameTicker _ticker = default!;
     [Dependency] private BotanySystem _botany = default!;
     [Dependency] private PlantHolderSystem _holders = default!;
+    [Dependency] private PlantAnalyzerSystem _analyzer = default!;
+    [Dependency] private ItemSlotsSystem _slots = default!;
+    [Dependency] private BotanySpeciesVariantSystem _variants = default!;
+    [Dependency] private SCMFoodFreshnessSystem _freshness = default!;
 
-    private RoundSelectionMaps? _maps;
+    private GenomeRoundCache? _maps;
     private int _roundId = -1;
-    private int _nextSession;
+    private readonly Dictionary<EntityUid, ScanSession> _sessions = new();
+    private TimeSpan _nextRefresh;
+
+    private sealed class ScanSession(EntityUid actor, EntityUid host, EntityUid module, EntityUid target)
+    {
+        public readonly EntityUid Actor = actor;
+        public readonly EntityUid Host = host;
+        public readonly EntityUid Module = module;
+        public readonly EntityUid Target = target;
+        public bool Mounted => Host != Module;
+        public readonly string Id = Guid.NewGuid().ToString("N");
+        public string Revision = Guid.NewGuid().ToString("N");
+        public long Version, LastRequest;
+        public SeedData? Sample;
+        public ulong OccupantRevision;
+        public GameGenomeBaseline? Baseline;
+        public GenomeLineageProgress? Progress;
+        public ulong ReserveVersion;
+        public int? PriorHarvests;
+        public float? ReadyToxin;
+        public PendingPlan? Pending;
+    }
+
+    private sealed record PendingPlan(long Request, long Version, PurchaseQuote Quote, string[] Plan, string? PathTarget);
 
     public override void Initialize()
     {
@@ -86,20 +113,27 @@ public sealed partial class LocalPlantSelectorSystem : EntitySystem
         SubscribeLocalEvent<LocalPlantSelectorComponent, SolutionTransferredEvent>(OnTransferred);
         SubscribeLocalEvent<LocalPlantSelectorComponent, GetVerbsEvent<Verb>>(OnReturnVerb);
         SubscribeLocalEvent<RoundRestartCleanupEvent>(OnRoundCleanup);
-        Subs.BuiEvents<LocalPlantSelectorComponent>(PlantSelectorUiKey.Key, subs =>
+        Subs.BuiEvents<LocalPlantSelectorComponent>(Key, subs =>
         {
-            subs.Event<PlantSelectorPlanMessage>(OnPlan);
-            subs.Event<PlantSelectorPurchaseMessage>(OnPurchase);
-            subs.Event<BoundUIClosedEvent>(OnUiClosed);
+            subs.Event<SelectorPlanMessage>((Entity<LocalPlantSelectorComponent> ent, ref SelectorPlanMessage msg) => OnPlan(ent.Owner, msg));
+            subs.Event<SelectorUniqueStudyMessage>((Entity<LocalPlantSelectorComponent> ent, ref SelectorUniqueStudyMessage msg) => StudyUnique(ent.Owner, msg));
+            subs.Event<BoundUIClosedEvent>((Entity<LocalPlantSelectorComponent> ent, ref BoundUIClosedEvent msg) => OnClosed(ent.Owner, msg.Actor));
+        });
+        Subs.BuiEvents<PlantAnalyzerComponent>(Key, subs =>
+        {
+            subs.Event<SelectorPlanMessage>((Entity<PlantAnalyzerComponent> ent, ref SelectorPlanMessage msg) => OnPlan(ent.Owner, msg));
+            subs.Event<SelectorUniqueStudyMessage>((Entity<PlantAnalyzerComponent> ent, ref SelectorUniqueStudyMessage msg) => StudyUnique(ent.Owner, msg));
+            // The analyzer owns the general BoundUIClosedEvent on this component.
         });
     }
 
     private void OnRoundCleanup(RoundRestartCleanupEvent args)
     {
+        foreach (var session in _sessions.Values.ToArray())
+            EndSession(session);
         var query = AllEntityQuery<LocalPlantSelectorComponent>();
         while (query.MoveNext(out var uid, out var component))
         {
-            EndSession((uid, component));
             component.Reserve.Clear();
             component.ReserveRound = -1;
             component.ReserveVersion++;
@@ -108,59 +142,81 @@ public sealed partial class LocalPlantSelectorSystem : EntitySystem
             if (_solutions.TryGetSolution(uid, Outlet, out var output, out _))
                 _solutions.RemoveAllSolution(output.Value);
         }
-
         _botany.ClearRoundSelection();
         _maps = null;
         _roundId = -1;
     }
 
-    private RoundSelectionMaps Maps()
+    private bool FreshnessSupported(SeedData seed) => seed.ProductPrototypes.Count > 0 &&
+        seed.ProductPrototypes.All(_freshness.IsSupportedRawPrototype);
+    private decimal? Freshness(SeedData seed) => FreshnessSupported(seed) ? SelectorFreshnessRules.RawMinutes : null;
+
+    private GenomeRoundCache Maps()
     {
         if (_maps != null && _roundId == _ticker.RoundId)
             return _maps;
-
         if (_maps != null)
             _botany.ClearRoundSelection();
-
         _roundId = _ticker.RoundId;
-        var recipes = SelectionUnique.Recipes.Where(pair => pair.Value.Keys.All(id =>
-            BankedReagents.Contains(id) && _prototypes.HasIndex<ReagentPrototype>(id)))
-            .ToDictionary(pair => pair.Key, pair => pair.Value);
-        _maps = new RoundSelectionMaps(_roundId, _random.Next(1, int.MaxValue),
-            _prototypes.EnumeratePrototypes<SeedPrototype>().Select(seed => seed.ID), recipes);
-        return _maps;
+        var templates = _prototypes.EnumeratePrototypes<SeedPrototype>().Where(seed => !seed.Immutable).ToArray();
+        var ids = templates.Select(seed => seed.ID).ToHashSet(StringComparer.Ordinal);
+        var transitions = templates.SelectMany(seed => seed.MutationPrototypes
+            .Where(target => ids.Contains(target.Id)).Select(target => new SpeciesTransition(seed.ID, target.Id)));
+        var freshnessEffects = EffectCatalog.All.Where(effect => effect.Terms.Any(t => t.Target == EffectTarget.FreshnessMinutes))
+            .Select(effect => effect.Id).ToHashSet(StringComparer.Ordinal);
+        var excluded = templates.Where(seed => !FreshnessSupported(seed))
+            .ToDictionary(seed => seed.ID, _ => (IReadOnlySet<string>) freshnessEffects, StringComparer.Ordinal);
+        var uniques = EffectCatalog.UniqueProperties.Where(property => UniqueCosts.TryGetValue(property.Id, out var costs) &&
+            costs.Keys.All(id => BankedReagents.Contains(id) &&
+                _prototypes.TryIndex<ReagentPrototype>(id, out var reagent) && !reagent.Abstract)).ToArray();
+        return _maps = new GenomeRoundCache(Guid.NewGuid().ToString("N"), ids, transitions,
+            EffectCatalog.GeneratorProperties, excluded, uniques);
     }
 
     private string? Species(SeedData seed)
     {
         if (seed.SpeciesId is { } id && _prototypes.HasIndex<SeedPrototype>(id))
             return id;
-
-        // Old serialized samples may predate the explicit species identifier. Never guess on ambiguous names.
         var matches = _prototypes.EnumeratePrototypes<SeedPrototype>().Where(p => p.Name == seed.Name).Take(2).ToArray();
         return matches.Length == 1 ? matches[0].ID : null;
     }
 
-    private static bool IsEligible(SeedData? seed) => seed != null && seed.Viable && !seed.Immutable &&
-        seed.ProductPrototypes.Count > 0 && seed.Yield > 0 && seed.Yield < int.MaxValue &&
+    private static bool IsEligible(SeedData? seed) => seed != null && !seed.Immutable &&
+        seed.ProductPrototypes.Count > 0 && seed.Yield >= 0 && seed.Yield < int.MaxValue &&
         float.IsFinite(seed.Endurance) && float.IsFinite(seed.Lifespan) &&
         float.IsFinite(seed.Maturation) && float.IsFinite(seed.Production) && float.IsFinite(seed.Potency);
 
-    private static SelectorSampleStats Capture(SeedData seed) =>
-        new(seed.Yield, seed.Endurance, seed.Lifespan, seed.Maturation, seed.Production, seed.Potency);
-
-    private SelectionProgress CurrentProgress(SeedData seed, string species)
+    private bool TryRead(EntityUid target, [NotNullWhen(true)] out SeedData? seed,
+        out ulong revision, out int? priorHarvests, out float? readyToxin)
     {
-        var map = Maps().Get(species);
-        return seed.SelectionProgress?.Inherit(map) ?? SelectionProgress.Start(map);
+        revision = 0;
+        priorHarvests = null;
+        readyToxin = null;
+        seed = null;
+        if (TerminatingOrDeleted(target) || EntityManager.IsQueuedForDeletion(target))
+            return false;
+        if (TryComp<PlantHolderComponent>(target, out var holder))
+        {
+            if (holder.Dead || holder.Health <= 0)
+                return false;
+            seed = holder.Seed;
+            revision = holder.OccupantRevision;
+            priorHarvests = holder.SelectionHarvests;
+            readyToxin = holder.Harvest ? holder.Toxins : null;
+        }
+        else if (TryComp<SeedComponent>(target, out var packet))
+            _botany.TryGetSeed(packet, out seed);
+        return IsEligible(seed) && seed != null && Species(seed) != null;
     }
 
-    private int NextSession()
-    {
-        if (_nextSession == int.MaxValue)
-            _nextSession = 0;
-        return ++_nextSession;
-    }
+    private bool CanAccess(ScanSession s) =>
+        !TerminatingOrDeleted(s.Host) && !TerminatingOrDeleted(s.Module) &&
+        CanReach(s.Actor, s.Host, s.Target) &&
+        (!s.Mounted ||
+            TryComp<PlantAnalyzerComponent>(s.Host, out var analyzer) &&
+            analyzer.ScanUser == s.Actor && analyzer.ScannedEntity == s.Target &&
+            _ui.IsUiOpen(s.Host, PlantAnalyzerUiKey.Key, s.Actor) &&
+            _slots.TryGetSlot(s.Host, SelectorSlot, out var slot) && slot.Item == s.Module);
 
     private static BigInteger Balance(LocalPlantSelectorComponent component, string reagent) =>
         component.Reserve.GetValueOrDefault(reagent);
@@ -189,19 +245,12 @@ public sealed partial class LocalPlantSelectorSystem : EntitySystem
         }
     }
 
-    private static Dictionary<string, int> Inventory(LocalPlantSelectorComponent component) =>
-        BankedReagents.ToDictionary(id => id,
-            id => (int) BigInteger.Min(int.MaxValue, Balance(component, id) / 100));
-
     private static string ExactAmount(BigInteger cents)
     {
         var whole = BigInteger.DivRem(cents, 100, out var fraction);
         return fraction == 0 ? whole.ToString(CultureInfo.InvariantCulture) :
             whole.ToString(CultureInfo.InvariantCulture) + "." + ((int) fraction).ToString("00", CultureInfo.InvariantCulture);
     }
-
-    private static Dictionary<string, string> ExactInventory(LocalPlantSelectorComponent component) =>
-        BankedReagents.ToDictionary(id => id, id => ExactAmount(Balance(component, id)));
 
     private void OnTransferred(Entity<LocalPlantSelectorComponent> ent, ref SolutionTransferredEvent args)
     {
@@ -210,14 +259,14 @@ public sealed partial class LocalPlantSelectorSystem : EntitySystem
     }
 
     private bool CanReach(EntityUid user, EntityUid selector, EntityUid target) =>
-        _hands.IsHolding(user, selector) && _action.CanInteract(user, target) &&
-        _action.CanUseHeldEntity(user, selector) && _interaction.InRangeUnobstructed(user, target);
+        _hands.GetActiveItem(user) == selector && _action.CanInteract(user, target) &&
+        _action.CanUseHeldEntity(user, selector) && _interaction.InRangeAndAccessible(user, target);
 
     private void OnBottleInput(EntityUid uid, LocalPlantSelectorComponent component, InteractUsingEvent args)
     {
         if (args.Handled || !TryComp<SolutionTransferComponent>(args.Used, out var transfer) || !transfer.CanSend ||
             !_hands.IsHolding(args.User, args.Used) || !_action.CanInteract(args.User, uid) ||
-            !_interaction.InRangeUnobstructed(args.User, uid) ||
+            !_interaction.InRangeAndAccessible(args.User, uid) ||
             !_solutions.TryGetDrainableSolution(args.Used, out var source, out _) ||
             !_solutions.TryGetSolution(uid, Reservoir, out var input, out _))
             return;
@@ -228,63 +277,64 @@ public sealed partial class LocalPlantSelectorSystem : EntitySystem
         Deposit(uid, component);
     }
 
+
     private void OnAfterInteract(EntityUid uid, LocalPlantSelectorComponent component, AfterInteractEvent args)
     {
-        if (args.Handled || !args.CanReach || args.Target is not { } target)
+        if (args.Handled || !args.CanReach || args.Target is not { } target || !CanReach(args.User, uid, target))
             return;
-
-        if (!TryComp<PlantHolderComponent>(target, out var holder))
+        if (HasComp<PlantHolderComponent>(target) || HasComp<SeedComponent>(target))
         {
-            // Held selector can import from a barrel directly; the input solution is just a transfer staging area.
-            if (CanReach(args.User, uid, target) &&
-                _solutions.TryGetDrainableSolution(target, out var source, out _) &&
-                _solutions.TryGetSolution(uid, Reservoir, out var input, out _))
-            {
-                args.Handled = true;
-                Deposit(uid, component);
-                _transfer.Transfer(args.User, target, source.Value, uid, input.Value, TransferBatch);
-                Deposit(uid, component);
-            }
+            args.Handled = true;
+            if (!Open(new ScanSession(args.User, uid, uid, target)))
+                _popup.PopupEntity(Loc.GetString("scm-local-selector-invalid"), target, args.User);
             return;
         }
-
-        args.Handled = true;
-        Deposit(uid, component);
-        if (holder.Dead || !IsEligible(holder.Seed) || !CanReach(args.User, uid, target) ||
-            Species(holder.Seed!) is not { } species)
+        if (_solutions.TryGetDrainableSolution(target, out var source, out _) &&
+            _solutions.TryGetSolution(uid, Reservoir, out var input, out _))
         {
-            _popup.PopupEntity(Loc.GetString("scm-local-selector-invalid"), target, args.User);
-            return;
+            args.Handled = true;
+            Deposit(uid, component);
+            _transfer.Transfer(args.User, target, source.Value, uid, input.Value, TransferBatch);
+            Deposit(uid, component);
         }
+    }
 
-        EndSession((uid, component));
-        component.User = args.User;
-        component.Target = target;
-        component.Sample = holder.Seed;
-        component.SampleStats = Capture(holder.Seed!);
-        component.OccupantRevision = holder.OccupantRevision;
-        component.Progress = CurrentProgress(holder.Seed!, species);
-        component.Session = NextSession();
-        component.NextRefresh = _timing.CurTime;
-        component.PublishedReserveVersion = component.ReserveVersion;
+    public bool TryOpenFromAnalyzer(EntityUid selector, EntityUid analyzer, EntityUid actor, EntityUid target) =>
+        HasComp<LocalPlantSelectorComponent>(selector) && HasComp<PlantAnalyzerComponent>(analyzer) &&
+        Open(new ScanSession(actor, analyzer, selector, target));
 
-        if (!_ui.TryOpenUi(uid, PlantSelectorUiKey.Key, args.User))
+    public void CloseMountedSelector(EntityUid analyzer, EntityUid actor)
+    {
+        if (_sessions.TryGetValue(analyzer, out var session) && session.Actor == actor && session.Mounted)
+            EndSession(session);
+    }
+
+    private bool Open(ScanSession session)
+    {
+        if (!CanAccess(session) || !TryComp<LocalPlantSelectorComponent>(session.Module, out var component))
+            return false;
+        Deposit(session.Module, component);
+        if (!Refresh(session, component, true, false))
+            return false;
+        // A module can serve at most one bound specimen at a time.
+        foreach (var previous in _sessions.Values.Where(s => s.Host == session.Host || s.Module == session.Module).ToArray())
+            EndSession(previous);
+        _sessions.Add(session.Host, session);
+        if (!_ui.TryOpenUi(session.Host, Key, session.Actor))
         {
-            EndSession((uid, component));
-            return;
+            EndSession(session);
+            return false;
         }
-
-        Publish((uid, component));
+        Publish(session, component);
+        return _sessions.TryGetValue(session.Host, out var current) && ReferenceEquals(current, session);
     }
 
     private void OnExamined(EntityUid uid, LocalPlantSelectorComponent component, ExaminedEvent args)
     {
         if (!args.IsInDetailsRange || !_solutions.TryGetSolution(uid, Reservoir, out _, out var solution))
             return;
-
-        var balance = component.ReserveRound == _ticker.RoundId
-            ? Balance(component, SelectionProgress.Mutagen) : BigInteger.Zero;
-        var pending = solution.GetReagentQuantity(new ReagentId(SelectionProgress.Mutagen, null)).Value;
+        var balance = component.ReserveRound == _ticker.RoundId ? Balance(component, Mutagen) : BigInteger.Zero;
+        var pending = solution.GetReagentQuantity(new ReagentId(Mutagen, null)).Value;
         args.PushMarkup(Loc.GetString("scm-local-selector-reserve", ("available", ExactAmount(balance + pending))));
     }
 
@@ -324,7 +374,7 @@ public sealed partial class LocalPlantSelectorSystem : EntitySystem
     private void Return(Entity<LocalPlantSelectorComponent> ent, EntityUid container, EntityUid user, string? reagent)
     {
         if (!_hands.IsHolding(user, container) || !_action.CanInteract(user, ent.Owner) ||
-            !_interaction.InRangeUnobstructed(user, ent.Owner) ||
+            !_interaction.InRangeAndAccessible(user, ent.Owner) ||
             !_solutions.TryGetRefillableSolution(container, out var target, out var targetSolution))
             return;
 
@@ -360,296 +410,394 @@ public sealed partial class LocalPlantSelectorSystem : EntitySystem
         ent.Comp.ReserveVersion++;
     }
 
-    private void OnDropped(EntityUid uid, LocalPlantSelectorComponent component, DroppedEvent args) =>
-        EndSession((uid, component));
 
-    private void OnUiClosed(Entity<LocalPlantSelectorComponent> ent, ref BoundUIClosedEvent args)
+    private void OnDropped(EntityUid uid, LocalPlantSelectorComponent component, DroppedEvent args)
     {
-        if (ent.Comp.User == args.Actor)
+        foreach (var session in _sessions.Values.Where(s => s.Module == uid).ToArray())
+            EndSession(session);
+    }
+
+    private void OnClosed(EntityUid host, EntityUid actor)
+    {
+        if (_sessions.TryGetValue(host, out var s) && s.Actor == actor)
+            EndSession(s);
+    }
+
+    private void EndSession(ScanSession session)
+    {
+        if (!_sessions.Remove(session.Host))
+            return;
+        session.Pending = null;
+        if (Exists(session.Host))
         {
-            ClearSession(ent.Comp);
-            _ui.SetUiState(ent.Owner, PlantSelectorUiKey.Key, null);
+            _ui.CloseUi(session.Host, Key, session.Actor);
+            _ui.SetUiState(session.Host, Key, null);
         }
     }
 
-    private void EndSession(Entity<LocalPlantSelectorComponent> ent)
+    private static bool RecipeMatches(IReadOnlyList<RecipeEntry>? a, IReadOnlyList<RecipeEntry>? b)
     {
-        var user = ent.Comp.User;
-        ClearSession(ent.Comp);
-        if (user != null && Exists(ent.Owner))
-        {
-            _ui.CloseUi(ent.Owner, PlantSelectorUiKey.Key, user);
-            _ui.SetUiState(ent.Owner, PlantSelectorUiKey.Key, null);
-        }
-    }
-
-    private static void ClearSession(LocalPlantSelectorComponent component)
-    {
-        component.User = component.Target = null;
-        component.Sample = null;
-        component.Progress = null;
-        component.Session = component.Serial = 0;
-        component.Plan = [];
-        component.Quote = null;
-        component.PlanSynthesis = null;
-        component.QuoteCurve = null;
-    }
-
-    private bool Validate(Entity<LocalPlantSelectorComponent> ent, EntityUid user,
-        out PlantHolderComponent holder)
-    {
-        holder = default!;
-        var component = ent.Comp;
-        if (component.User != user || component.Target is not { } target ||
-            component.Progress is not { } progress || component.Sample is not { } sample ||
-            !_ui.IsUiOpen(ent.Owner, PlantSelectorUiKey.Key, user) ||
-            !CanReach(user, ent.Owner, target) || !TryComp<PlantHolderComponent>(target, out var plant) ||
-            plant.Dead || plant.OccupantRevision != component.OccupantRevision ||
-            !ReferenceEquals(plant.Seed, sample) || !IsEligible(sample))
-        {
-            if (component.User == user)
-                EndSession(ent);
+        if (a == null || b == null)
+            return a == b;
+        if (a.Count != b.Count)
             return false;
-        }
-
-        if (progress.Map.Key.RoundId != _ticker.RoundId ||
-            Species(sample) != progress.Map.Key.SpeciesId)
+        for (var i = 0; i < a.Count; i++)
         {
-            EndSession(ent);
-            return false;
-        }
-
-        holder = plant;
-        // Ordinary mutagen can change base traits in place without replacing SeedData.
-        // Old plans cannot be charged against a different forecast.
-        if (Capture(sample) != component.SampleStats)
-        {
-            component.SampleStats = Capture(sample);
-            component.Session = NextSession();
-            component.Serial = 0;
-            component.Plan = [];
-            component.Quote = null;
-            component.PlanSynthesis = null;
-            component.QuoteCurve = null;
-            Publish(ent, StatusChanged);
-            return false;
+            var left = a[i];
+            var right = b[i];
+            var l = left.Quantity;
+            var r = right.Quantity;
+            if (left.Id != right.Id || left.Food != right.Food || l.Min != r.Min || l.Max != r.Max ||
+                l.PotencyDivisor != r.PotencyDivisor || l.Inherent != r.Inherent || l.SpeciesOnly != r.SpeciesOnly ||
+                l.SynthesisReferenceDivisor != r.SynthesisReferenceDivisor ||
+                (l.SynthesisTerms == null) != (r.SynthesisTerms == null) ||
+                l.SynthesisTerms != null && !l.SynthesisTerms.SequenceEqual(r.SynthesisTerms!))
+                return false;
         }
         return true;
     }
 
-    private SelectionQuote Quote(EntityUid selector, SelectionProgress progress, int[] plan,
-        string? synthesis, out SelectionSynthesisCurve? curve)
+    // One immutable, server-owned baseline per issued quote. In-place mutagen,
+    // a replaced seed packet, replanted same-species tray and changed payment all invalidate.
+    private bool Refresh(ScanSession s, LocalPlantSelectorComponent component, bool force, bool publish)
     {
-        curve = null;
-        var component = Comp<LocalPlantSelectorComponent>(selector);
-        Deposit(selector, component);
-        var inventory = Inventory(component);
-        var sample = component.Sample!;
-        var actualRecipe = sample.Chemicals;
-        if (!SelectionUnique.IsSynthesisChoice(progress, plan, synthesis, actualRecipe.Keys))
-            return new SelectionQuote(SelectionError.InvalidPlan, ImmutableDictionary<string, int>.Empty, progress);
-
-        if (SelectionUnique.IsSynthesis(progress.Map, plan))
+        if (!TryRead(s.Target, out var sample, out var occupant, out var prior, out var toxin) ||
+            Species(sample) is not { } species || !Maps().TryGet(species, out var map))
+            return false;
+        if (s.Sample != null && s.OccupantRevision != occupant && !force)
+            return false;
+        try
         {
-            if (synthesis == null || !_prototypes.HasIndex<ReagentPrototype>(synthesis) ||
-                actualRecipe.Keys.Any(id => !_prototypes.HasIndex<ReagentPrototype>(id)) ||
-                !SelectionSynthesisCurve.TryCreate(actualRecipe.ToDictionary(pair => pair.Key, pair =>
-                    new SelectionSynthesisTerm(pair.Value.Min, pair.Value.Max, pair.Value.PotencyDivisor)),
-                    synthesis, out curve))
-                return new SelectionQuote(SelectionError.InvalidPlan, ImmutableDictionary<string, int>.Empty, progress);
+            var baseline = sample.CaptureGenomeBaseline(true, Freshness(sample)) with { SpeciesId = species };
+            var progress = sample.GenomeProgress?.Inherit(map) ?? GenomeLineageProgress.Start(map);
+            var genotypeChanged = s.Baseline == null || !ReferenceEquals(sample, s.Sample) ||
+                s.Progress == null || !progress.SameSelectionAs(s.Progress) ||
+                s.Baseline.Stats != baseline.Stats || !RecipeMatches(s.Baseline.Recipe, baseline.Recipe);
+            var viewChanged = genotypeChanged || s.ReserveVersion != component.ReserveVersion ||
+                s.PriorHarvests != prior || s.ReadyToxin != toxin;
+            if (!force && !viewChanged)
+                return true;
+            s.Sample = sample;
+            s.OccupantRevision = occupant;
+            s.Baseline = baseline;
+            s.Progress = progress;
+            s.ReserveVersion = component.ReserveVersion;
+            s.PriorHarvests = prior;
+            s.ReadyToxin = toxin;
+            s.Pending = null;
+            if (genotypeChanged)
+                s.Revision = Guid.NewGuid().ToString("N");
+            if (publish)
+                Publish(s, component);
+            return true;
         }
-
-        return plan.Length == 1 && (uint) plan[0] < (uint) progress.Map.Nodes.Length &&
-            progress.Map.Nodes[plan[0]].Tier == SelectionTier.Unique
-            ? progress.QuoteUnique(progress.Stamp, plan[0], inventory)
-            : progress.QuotePlan(progress.Stamp, plan, inventory);
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or OverflowException)
+        {
+            return false;
+        }
     }
 
-    private static bool SameCurve(SelectionSynthesisCurve? left, SelectionSynthesisCurve? right) =>
-        left == null ? right == null : left.SameCurve(right);
-
-    private static SelectionSynthesisCurve? CurveFor(SeedData sample, SelectionProgress progress,
-        SelectionSynthesisCurve? newlyQuoted) => SelectionUnique.Has(progress, SelectionTrait.SelectiveSynthesis)
-        ? newlyQuoted ?? sample.SynthesisCurve : null;
-
-    // A changed chemical recipe invalidates the accepted quote, even when the plant reference and base stats
-    // have not changed. The user must create a new quote rather than buy an implicitly refreshed recipe.
-    private void InvalidateQuote(Entity<LocalPlantSelectorComponent> ent)
+    private bool Validate(EntityUid host, EntityUid actor, [NotNullWhen(true)] out ScanSession? s,
+        [NotNullWhen(true)] out LocalPlantSelectorComponent? module)
     {
-        var component = ent.Comp;
-        component.Session = NextSession();
-        component.Serial = 0;
-        component.Plan = [];
-        component.PlanSynthesis = null;
-        component.Quote = null;
-        component.QuoteCurve = null;
-        Publish(ent, StatusChanged);
+        module = null;
+        if (!_sessions.TryGetValue(host, out s) || s.Actor != actor)
+            return false;
+        if (!CanAccess(s) || !_ui.IsUiOpen(host, Key, actor) ||
+            !TryComp<LocalPlantSelectorComponent>(s.Module, out module))
+        {
+            EndSession(s);
+            return false;
+        }
+        Deposit(s.Module, module);
+        if (!Refresh(s, module, false, true))
+        {
+            EndSession(s);
+            return false;
+        }
+        return _sessions.TryGetValue(host, out var current) && ReferenceEquals(current, s);
     }
 
-    private void OnPlan(Entity<LocalPlantSelectorComponent> ent, ref PlantSelectorPlanMessage args)
-    {
-        var component = ent.Comp;
-        if (!Validate(ent, args.Actor, out _) || component.Progress is not { } progress ||
-            args.Session != component.Session || args.Revision != progress.Stamp.Revision ||
-            args.Serial <= component.Serial || args.Nodes == null)
-            return;
+    private static SelectorStatsWire Wire(GamePlantStats s) => new((double)s.Yield, (double)s.Potency,
+        (double)s.Maturation, (double)s.Production, (double)s.Lifespan, (double)s.Endurance,
+        (double?)s.WaterConsumption, (double?)s.NutrientConsumption, (double?)s.ToxinsTolerance,
+        s.HarvestMode, s.ExistingSeedlessTrait, (double?)s.FreshnessMinutes, (double?)s.SeedsPerHarvest,
+        (double?)s.RecoveryMultiplier, (double?)s.TemperatureRangeK);
 
-        component.Serial = args.Serial;
-        component.Plan = args.Nodes.Length < progress.Map.Nodes.Length ? args.Nodes.ToArray() : [];
-        component.PlanSynthesis = args.SynthesisReagent;
-        component.QuoteCurve = null;
-        component.Quote = component.Plan.Length == 0 ? null :
-            Quote(ent.Owner, progress, component.Plan, component.PlanSynthesis, out component.QuoteCurve);
-        var status = args.Nodes.Length >= progress.Map.Nodes.Length ? "scm-selector-status-invalid" :
-            SelectionUnique.IsSynthesis(progress.Map, component.Plan) && component.PlanSynthesis == null
-                ? "scm-selector-status-choose-synthesis" : null;
-        Publish(ent, status);
+    private SelectorNodeWire NodeWire(GenomeNode node)
+    {
+        if (node.PropertyId is { } property && EffectCatalog.ById.TryGetValue(property, out var effect))
+            return new(node.Id, (SelectorWireKind)node.Kind, node.Position.Arm, node.Position.Ring,
+                node.Position.AngleTenths, node.Position.Radius, node.PropertyId, node.TargetSpeciesId,
+                effect.NameLocId, true, effect.DescriptionLocId, true);
+        var species = node.TargetSpeciesId is { } target && _prototypes.TryIndex<SeedPrototype>(target, out var proto)
+            ? proto.DisplayName : null;
+        return new(node.Id, (SelectorWireKind)node.Kind, node.Position.Arm, node.Position.Ring,
+            node.Position.AngleTenths, node.Position.Radius, node.PropertyId, node.TargetSpeciesId,
+            species ?? node.Id, species != null, string.Empty);
     }
 
-    private void OnPurchase(Entity<LocalPlantSelectorComponent> ent, ref PlantSelectorPurchaseMessage args)
+    private void Publish(ScanSession s, LocalPlantSelectorComponent module)
     {
-        var component = ent.Comp;
-        if (!Validate(ent, args.Actor, out var holder) || component.Progress is not { } progress ||
-            args.Session != component.Session || args.Revision != progress.Stamp.Revision ||
-            args.Serial != component.Serial || component.Quote is not { Error: SelectionError.None } original ||
-            component.Plan.Length == 0)
+        if (s.Progress is not { } progress || s.Baseline is not { } baseline)
             return;
-
-        var confirmed = Quote(ent.Owner, progress, component.Plan, component.PlanSynthesis, out var confirmedCurve);
-        if (!SameCurve(component.QuoteCurve, confirmedCurve))
+        GameGenomeForecast forecast;
+        try
         {
-            InvalidateQuote(ent);
-            return;
+            forecast = GameGenomeAdapter.ForecastObservedToxins(baseline, progress.Map, progress.Learned, s.PriorHarvests, s.ReadyToxin);
         }
-        component.Quote = confirmed;
-        if (confirmed.Error != SelectionError.None ||
-            confirmed.Result.Stamp != original.Result.Stamp ||
-            !confirmed.Cost.OrderBy(x => x.Key).SequenceEqual(original.Cost.OrderBy(x => x.Key)))
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or OverflowException)
         {
-            Publish(ent, confirmed.Error == SelectionError.None ? "scm-selector-status-stale" : null);
+            EndSession(s);
             return;
         }
-
-        // A reserve is independent of the physical transfer solution, so validating all costs and
-        // debiting them in one event cannot partially consume a multi-reagent purchase.
-        foreach (var (reagent, cost) in confirmed.Cost)
+        var state = new BotanySelectorState
         {
-            if (cost <= 0 || !BankedReagents.Contains(reagent) || Balance(component, reagent) < (BigInteger) cost * 100)
-            {
-                Publish(ent, "scm-selector-status-insufficient");
-                return;
-            }
-        }
-
-        var sample = holder.Seed!;
-        var selected = sample.Clone();
-        selected.SpeciesPrototypeId = progress.Map.Key.SpeciesId;
-        selected.SetSelectionProgress(confirmed.Result, CurveFor(sample, confirmed.Result, confirmedCurve));
-        foreach (var (reagent, cost) in confirmed.Cost)
-            component.Reserve[reagent] = Balance(component, reagent) - (BigInteger) cost * 100;
-        component.ReserveVersion++;
-
-        holder.Seed = selected;
-        if (component.Target is { } target)
-        {
-            _holders.CheckLevelSanity(target, holder);
-            _holders.UpdateSprite(target, holder);
-        }
-        component.Sample = selected;
-        component.SampleStats = Capture(selected);
-        component.Progress = confirmed.Result;
-        component.Serial = 0;
-        component.Plan = [];
-        component.Quote = null;
-        component.PlanSynthesis = null;
-        component.QuoteCurve = null;
-        component.PublishedReserveVersion = component.ReserveVersion;
-        Publish(ent, StatusPurchased);
-    }
-
-    private void Publish(Entity<LocalPlantSelectorComponent> ent, string? status = null)
-    {
-        var component = ent.Comp;
-        if (component.Progress is not { } progress || component.Sample is not { } sample)
-            return;
-
-        var state = new PlantSelectorUiState
-        {
-            Session = component.Session,
-            RoundId = progress.Map.Key.RoundId,
-            LayoutSeed = progress.Map.Key.LayoutSeed,
-            SpeciesId = progress.Map.Key.SpeciesId,
-            PlantName = sample.DisplayName,
-            Owned = progress.Stamp.Owned,
-            Revision = progress.Stamp.Revision,
-            PlanSerial = component.Serial,
-            QuotedNodes = component.Plan.ToArray(),
-            Stored = Inventory(component),
-            StoredPrecise = ExactInventory(component),
-            Deltas = progress.Map.Nodes.ToDictionary(node => node.Id, SelectionEffectDelta.ForNode),
-            StatusKey = status,
-            SynthesisChoices = sample.SynthesisCurve == null
-                ? sample.Chemicals.Keys.Where(id => _prototypes.HasIndex<ReagentPrototype>(id)).OrderBy(id => id, StringComparer.Ordinal).ToArray()
-                : [],
-            SelectedSynthesis = sample.SynthesisCurve?.Selected,
-            QuotedSynthesis = component.QuoteCurve?.Selected,
+            SessionId = s.Id, Target = GetNetEntity(s.Target), RoundSeed = progress.Map.RoundSeed,
+            SpeciesId = progress.Map.SpeciesId, Revision = s.Revision, StateVersion = ++s.Version,
+            NameLocId = baseline.NameLocId, Nodes = progress.Map.Nodes.Select(NodeWire).ToArray(),
+            Edges = progress.Map.Edges.Select(e => new SelectorEdgeWire(e.From, e.To)).ToArray(),
+            Owned = progress.Owned.Order(StringComparer.Ordinal).ToArray(),
+            HarvestModeOverride = progress.HarvestModeOverride,
+            Baseline = Wire(baseline.Stats), Current = Wire(progress.Owned.Count > 1 ? forecast.Projected : baseline.Stats),
+            Recipe = baseline.Recipe?.Select(SelectorRecipeWire.FromRecipe).ToArray(),
+            CurrentFoodTotal = (double?)forecast.ProjectedFoodTotal, CurrentOtherTotal = (double?)forecast.ProjectedOtherTotal,
+            CurrentChemistryAllocationUnavailable = forecast.ChemistryAllocationUnavailable,
+            PriorHarvests = s.PriorHarvests, ReadyToxinLevel = s.ReadyToxin,
+            UniquePrices = progress.Map.Nodes.Where(n => n.Kind == NodeKind.Unique && n.PropertyId != null &&
+                UniqueCosts.ContainsKey(n.PropertyId)).SelectMany(n => UniqueCosts[n.PropertyId!]
+                    .Select(cost => new SelectorUniquePriceWire(n.Id, cost.Key, cost.Value))).ToArray(),
+            PaymentAvailable = true, AvailableMutagen = (Balance(module, Mutagen) / 100).ToString(CultureInfo.InvariantCulture),
+            StoredMutagenCents = Balance(module, Mutagen).ToString(CultureInfo.InvariantCulture),
+            StoredReagents = BankedReagents.Select(id => new SelectorStoredWire(id,
+                Balance(module, id).ToString(CultureInfo.InvariantCulture))).ToArray(),
+            CanPurchase = true,
         };
+        _ui.SetUiState(s.Host, Key, state);
+    }
 
-        if (component.Quote is { } quote)
+    private bool Matches(ScanSession s, SelectorPlanMessage msg) =>
+        msg.SessionId == s.Id && msg.Target == GetNetEntity(s.Target) && msg.Revision == s.Revision &&
+        msg.StateVersion == s.Version && s.Progress is { } p &&
+        msg.RoundSeed == p.Map.RoundSeed && msg.SpeciesId == p.Map.SpeciesId;
+
+    private static bool Expected(SelectorPlanMessage msg, PurchaseQuote quote) =>
+        msg.ExpectedCost is { Length: > 0 and <= 64 } &&
+        BigInteger.TryParse(msg.ExpectedCost, NumberStyles.None, CultureInfo.InvariantCulture, out var expected) &&
+        expected == quote.Cost && msg.ExpectedOrderedPath != null &&
+        msg.ExpectedOrderedPath.SequenceEqual(quote.Steps.Select(step => step.NodeId), StringComparer.Ordinal);
+
+    private void Reply(ScanSession s, SelectorPlanMessage msg, PurchaseQuote quote, bool accepted,
+        bool committed, bool expectedMatches, string? error = null)
+    {
+        var reply = new SelectorQuoteMessage
         {
-            state.Cost = quote.Cost.ToDictionary(x => x.Key, x => x.Value);
-            state.CanPurchase = quote.Error == SelectionError.None && quote.Cost.Count > 0 && status == null;
-            state.StatusKey ??= PlantSelectorUiState.ErrorKey(quote.Error);
-            if (state.CanPurchase)
+            RequestId = msg.RequestId, SessionId = msg.SessionId, Target = msg.Target,
+            RoundSeed = msg.RoundSeed, SpeciesId = msg.SpeciesId, Revision = msg.Revision,
+            Confirmation = msg.Confirm || msg.ExecuteImmediately, Accepted = accepted, Committed = committed,
+            Error = error ?? quote.Error.ToString(), Cost = quote.Cost.ToString(CultureInfo.InvariantCulture),
+            Steps = quote.Steps.Select(step => new SelectorStepWire(step.NodeId, step.Cost.ToString(CultureInfo.InvariantCulture))).ToArray(),
+            NewOwned = quote.NewOwned.ToArray(), TargetSpeciesId = quote.TargetSpeciesId, ExpectedQuoteMatches = expectedMatches,
+        };
+        if (quote.Accepted && quote.TargetSpeciesId == null && s.Progress?.StudyOrdinary(quote) is { } projected && s.Baseline != null)
+        {
+            try
             {
-                var preview = sample.Clone();
-                preview.SpeciesPrototypeId = progress.Map.Key.SpeciesId;
-                preview.SetSelectionProgress(quote.Result, CurveFor(sample, quote.Result, component.QuoteCurve));
-                state.HasProjection = true;
-                state.ProjectedYield = preview.EffectiveYield;
-                state.ProjectedEndurance = preview.EffectiveEndurance;
-                state.ProjectedLifespan = preview.EffectiveLifespan;
-                state.ProjectedMaturation = preview.EffectiveMaturation;
-                state.ProjectedProduction = preview.EffectiveProduction;
-                state.ProjectedPotency = preview.EffectivePotency;
+                var forecast = GameGenomeAdapter.ForecastObservedToxins(s.Baseline, projected.Map,
+                    projected.Learned, s.PriorHarvests, s.ReadyToxin);
+                reply.Projected = Wire(forecast.Projected);
+                reply.ProjectedFoodTotal = (double?)forecast.ProjectedFoodTotal;
+                reply.ProjectedOtherTotal = (double?)forecast.ProjectedOtherTotal;
+                reply.PendingEffects = forecast.PendingGameplayEffects.Select(effect => effect.EffectId).Distinct().ToArray();
             }
+            catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or OverflowException) {}
+        }
+        _ui.ServerSendUiMessage(s.Host, Key, reply, s.Actor);
+    }
+
+    private void OnPlan(EntityUid host, SelectorPlanMessage msg)
+    {
+        if (!Validate(host, msg.Actor, out var session, out var module) || !Matches(session, msg) ||
+            session.Progress is not { } progress || msg.OrderedPlan == null || msg.OrderedPlan.Length > progress.Map.Nodes.Count)
+            return;
+
+        if (msg.Confirm)
+        {
+            var pending = session.Pending;
+            session.Pending = null; // One-use, even if the exact confirmation fails.
+            if (msg.ExecuteImmediately || pending == null || pending.Request != msg.RequestId ||
+                pending.Version != session.Version || msg.PathTarget != pending.PathTarget ||
+                !msg.OrderedPlan.SequenceEqual(pending.Plan, StringComparer.Ordinal) || !Expected(msg, pending.Quote))
+                return;
+            var current = Quote(progress, module, msg);
+            var exact = current.Accepted && current.Cost == pending.Quote.Cost &&
+                current.Steps.SequenceEqual(pending.Quote.Steps);
+            var success = exact && CommitOrdinary(session, module, progress, current);
+            Reply(session, msg, current, success, success, exact, success ? null : current.Error == PurchaseError.None ? "QuoteChanged" : current.Error.ToString());
+            if (success)
+                RefreshAfterCommit(session, module);
+            return;
         }
 
-        component.PublishedReserveVersion = component.ReserveVersion;
-        _ui.SetUiState(ent.Owner, PlantSelectorUiKey.Key, state);
+        if (msg.RequestId <= session.LastRequest)
+            return;
+        session.LastRequest = msg.RequestId;
+        session.Pending = null;
+        var quote = Quote(progress, module, msg);
+        var expected = quote.Accepted && Expected(msg, quote);
+        if (msg.ExecuteImmediately)
+        {
+            // Explicit study intent only, with the exact path and cost the client displayed.
+            var success = expected && msg.OrderedPlan.SequenceEqual(msg.ExpectedOrderedPath, StringComparer.Ordinal) &&
+                CommitOrdinary(session, module, progress, quote);
+            Reply(session, msg, quote, success, success, expected, success ? null : quote.Error == PurchaseError.None ? "QuoteChanged" : quote.Error.ToString());
+            if (success)
+                RefreshAfterCommit(session, module);
+            return;
+        }
+
+        var ready = expected && (quote.TargetSpeciesId == null || CanTransition(session, quote.TargetSpeciesId));
+        if (ready)
+            session.Pending = new PendingPlan(msg.RequestId, session.Version, quote, msg.OrderedPlan.ToArray(), msg.PathTarget);
+        Reply(session, msg, quote, ready, false, ready);
+    }
+
+    private static PurchaseQuote Quote(GenomeLineageProgress progress, LocalPlantSelectorComponent module, SelectorPlanMessage msg)
+    {
+        var balance = Balance(module, Mutagen) / 100;
+        return msg.PathTarget == null ? progress.Quote(msg.OrderedPlan, balance) :
+            GenomePurchase.QuotePath(progress.Map, progress.Owned, msg.OrderedPlan, msg.PathTarget, balance);
+    }
+
+    private bool CanTransition(ScanSession s, string destination) =>
+        s.Sample is { } old && Species(old) is { } source &&
+        _prototypes.HasIndex<SeedPrototype>(source) &&
+        _prototypes.TryIndex<SeedPrototype>(destination, out var target) && !target.Immutable &&
+        old.MutationPrototypes.Any(id => id.Id == destination) && Maps().TryGet(destination, out _);
+
+    private SeedData? StageTransition(ScanSession s, string destination)
+    {
+        if (!CanTransition(s, destination) || s.Sample is not { } old || Species(old) is not { } source)
+            return null;
+        try
+        {
+            return _variants.EnsureVariant(old.SpeciesChange(
+                _prototypes.Index<SeedPrototype>(destination), _prototypes.Index<SeedPrototype>(source)));
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or OverflowException)
+        {
+            return null;
+        }
+    }
+
+    private bool CommitOrdinary(ScanSession s, LocalPlantSelectorComponent module,
+        GenomeLineageProgress progress, PurchaseQuote quote)
+    {
+        if (!quote.Accepted || quote.Cost <= 0 || Balance(module, Mutagen) < quote.Cost * 100 || s.Sample is not { } sample)
+            return false;
+        SeedData? staged;
+        if (quote.TargetSpeciesId is { } target)
+            staged = StageTransition(s, target);
+        else if (progress.StudyOrdinary(quote) is { } learned)
+        {
+            staged = sample.Clone();
+            staged.SpeciesPrototypeId = progress.Map.SpeciesId;
+            staged.SetGenomeProgress(learned);
+        }
+        else
+            return false;
+        return staged != null && Commit(s, module, staged,
+            new Dictionary<string, BigInteger> { [Mutagen] = quote.Cost * 100 }, quote.TargetSpeciesId != null);
+    }
+
+    private void StudyUnique(EntityUid host, SelectorUniqueStudyMessage msg)
+    {
+        if (!Validate(host, msg.Actor, out var s, out var module) || s.Id != msg.Session ||
+            s.Version != msg.Version || s.Revision != msg.Revision || s.Progress is not { } progress ||
+            s.Sample is not { } sample || s.Baseline is not { } baseline ||
+            !progress.Map.NodesById.TryGetValue(msg.Node, out var node) || node.Kind != NodeKind.Unique ||
+            node.PropertyId == null || !UniqueCosts.TryGetValue(node.PropertyId, out var costs) ||
+            progress.StudyUnique(msg.Node) is not { } learned)
+            return;
+        foreach (var (id, cost) in costs)
+        {
+            var missing = cost - Balance(module, id);
+            if (missing <= 0)
+                continue;
+            if (_prototypes.TryIndex<ReagentPrototype>(id, out var reagent))
+                _popup.PopupEntity(Loc.GetString("plant-selector-unique-missing",
+                    ("name", reagent.LocalizedName), ("amount", ExactAmount(missing))), s.Host, s.Actor);
+            return;
+        }
+        var staged = sample.Clone();
+        staged.SpeciesPrototypeId = progress.Map.SpeciesId;
+        if (node.PropertyId == "synthesis")
+        {
+            if (msg.Reagent == null || baseline.Recipe == null ||
+                !_prototypes.HasIndex<ReagentPrototype>(msg.Reagent) ||
+                !SelectiveSynthesisCurve.TryCreate(baseline.Recipe, msg.Reagent, out var curve) ||
+                !staged.TryApplySynthesis(curve))
+                return;
+        }
+        else if (msg.Reagent != null)
+            return;
+        staged.SetGenomeProgress(learned);
+        if (Commit(s, module, staged, costs.ToDictionary(pair => pair.Key, pair => (BigInteger) pair.Value), false))
+            RefreshAfterCommit(s, module);
+    }
+
+    private bool Commit(ScanSession s, LocalPlantSelectorComponent module, SeedData staged,
+        Dictionary<string, BigInteger> costs, bool speciesChanged)
+    {
+        if (!CanAccess(s) || !TryRead(s.Target, out var current, out var occupant, out _, out _) ||
+            !ReferenceEquals(current, s.Sample) || occupant != s.OccupantRevision ||
+            s.ReserveVersion != module.ReserveVersion ||
+            costs.Any(pair => pair.Value <= 0 || !BankedReagents.Contains(pair.Key) || Balance(module, pair.Key) < pair.Value))
+            return false;
+
+        // Compute all balances and the staged genotype before swapping either.
+        var next = costs.ToDictionary(pair => pair.Key, pair => Balance(module, pair.Key) - pair.Value);
+        if (TryComp<PlantHolderComponent>(s.Target, out var tray))
+        {
+            foreach (var (id, value) in next)
+                module.Reserve[id] = value;
+            module.ReserveVersion++;
+            if (speciesChanged)
+                _holders.ApplySpeciesReplacement(s.Target, tray, staged);
+            else
+            {
+                tray.Seed = staged;
+                _holders.CheckLevelSanity(s.Target, tray);
+                _holders.UpdateSprite(s.Target, tray);
+            }
+        }
+        else if (TryComp<SeedComponent>(s.Target, out var packet) &&
+            _botany.TryReplaceSelectorSeedPacket(s.Target, packet, current, staged, speciesChanged))
+        {
+            foreach (var (id, value) in next)
+                module.Reserve[id] = value;
+            module.ReserveVersion++;
+        }
+        else
+            return false;
+        s.Pending = null;
+        return true;
+    }
+
+    private void RefreshAfterCommit(ScanSession s, LocalPlantSelectorComponent module)
+    {
+        if (s.Mounted)
+            _analyzer.RefreshAfterSelectorCommit(s.Host, s.Actor, s.Target);
+        if (_sessions.ContainsKey(s.Host) && !Refresh(s, module, true, true))
+            EndSession(s);
     }
 
     public override void Update(float frameTime)
     {
-        var query = EntityQueryEnumerator<LocalPlantSelectorComponent>();
-        var now = _timing.CurTime;
-        while (query.MoveNext(out var uid, out var component))
-        {
-            if (component.User is not { } user || component.NextRefresh > now)
-                continue;
-
-            component.NextRefresh = now + TimeSpan.FromMilliseconds(250);
-            var ent = (uid, component);
-            if (!Validate(ent, user, out _) || component.Progress is not { } progress)
-                continue;
-
-            Deposit(uid, component);
-            if (component.PublishedReserveVersion == component.ReserveVersion && component.QuoteCurve == null)
-                continue;
-
-            if (component.Plan.Length > 0)
-            {
-                var quote = Quote(uid, progress, component.Plan, component.PlanSynthesis, out var curve);
-                if (!SameCurve(component.QuoteCurve, curve))
-                {
-                    InvalidateQuote(ent);
-                    continue;
-                }
-                if (component.PublishedReserveVersion == component.ReserveVersion)
-                    continue;
-                component.Quote = quote;
-            }
-            Publish(ent);
-        }
+        if (_nextRefresh > _timing.CurTime)
+            return;
+        _nextRefresh = _timing.CurTime + TimeSpan.FromMilliseconds(250);
+        foreach (var session in _sessions.Values.ToArray())
+            Validate(session.Host, session.Actor, out _, out _);
     }
 }

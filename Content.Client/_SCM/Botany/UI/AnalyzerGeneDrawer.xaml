@@ -1,0 +1,38 @@
+<botany:AnalyzerGeneDrawer xmlns="https://spacestation14.io"
+                        xmlns:botany="clr-namespace:Content.Client._SCM.Botany.UI"
+                        MouseFilter="Ignore" Orientation="Horizontal" SeparationOverride="0">
+    <Button Name="Toggle" StyleClasses="SCMConsoleButton" ToggleMode="True" SetWidth="24" MinHeight="48" VerticalAlignment="Center"
+            Text="‹" ToolTip="{Loc 'botany-gene-open'}" />
+    <PanelContainer Name="Pane" SetWidth="294" Visible="False" StyleClasses="SCMConsoleSection" MouseFilter="Stop">
+        <ScrollContainer Name="DrawerScroll" HScrollEnabled="False">
+            <BoxContainer Orientation="Vertical" MinHeight="248" Margin="6" SeparationOverride="6">
+                <PanelContainer StyleClasses="SCMConsoleHeader">
+                    <Label Text="{Loc 'botany-gene-title'}" StyleClasses="SCMConsoleHeaderLabel" Margin="7 3" />
+                </PanelContainer>
+                <PanelContainer StyleClasses="SCMConsoleInset">
+                    <BoxContainer Orientation="Vertical" Margin="7 5" SeparationOverride="4">
+                        <RichTextLabel Name="Trait" StyleClasses="SCMConsoleValue" MinHeight="18" MouseFilter="Pass" />
+                        <RichTextLabel Name="Cost" StyleClasses="SCMConsoleCaption" MinHeight="18" MouseFilter="Pass" />
+                        <Button Name="Capture" StyleClasses="SCMConsoleButton" Text="{Loc 'botany-gene-capture'}" Disabled="True" />
+                    </BoxContainer>
+                </PanelContainer>
+                <PanelContainer StyleClasses="SCMConsoleInset" VerticalExpand="True">
+                    <BoxContainer Orientation="Vertical" Margin="7 5" SeparationOverride="4">
+                        <Label Text="{Loc 'botany-gene-bank'}" StyleClasses="SCMConsoleHeaderLabel" />
+                        <ScrollContainer MinHeight="52" VerticalExpand="True" HScrollEnabled="False" ReserveScrollbarSpace="True">
+                            <BoxContainer Orientation="Vertical" SeparationOverride="2">
+                                <Label Name="EmptyBank" StyleClasses="SCMConsoleCaption" Text="{Loc 'botany-gene-empty'}" />
+                                <BoxContainer Name="BankList" Orientation="Vertical" SeparationOverride="2" />
+                            </BoxContainer>
+                        </ScrollContainer>
+                        <RichTextLabel Name="Preview" StyleClasses="SCMConsoleValue" MinHeight="18" MouseFilter="Pass" />
+                        <BoxContainer Orientation="Horizontal" SeparationOverride="4">
+                            <Button Name="Apply" StyleClasses="SCMConsoleButton" HorizontalExpand="True" Text="{Loc 'botany-gene-apply'}" Disabled="True" />
+                            <Button Name="Remove" StyleClasses="SCMConsoleButton" Text="{Loc 'botany-gene-clear'}" Disabled="True" />
+                        </BoxContainer>
+                    </BoxContainer>
+                </PanelContainer>
+            </BoxContainer>
+        </ScrollContainer>
+    </PanelContainer>
+</botany:AnalyzerGeneDrawer>

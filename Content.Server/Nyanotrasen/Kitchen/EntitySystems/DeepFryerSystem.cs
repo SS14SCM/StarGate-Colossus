@@ -1,3 +1,5 @@
+using Content.Server._SCM.Botany; // SCM
+using Content.Server.Nutrition.EntitySystems; // SCM
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using Content.Server.Administration.Logs;
@@ -62,6 +64,7 @@ namespace Content.Server.Nyanotrasen.Kitchen.EntitySystems;
 public sealed partial class DeepFryerSystem : SharedDeepfryerSystem
 {
     [Dependency] private DamageableSystem _damageableSystem = default!;
+    [Dependency] private SCMFoodFreshnessSystem _freshness = default!; // SCM
     [Dependency] private DoAfterSystem _doAfterSystem = default!;
     [Dependency] private IAdminLogManager _adminLogManager = default!;
     [Dependency] private IGameTiming _gameTimingSystem = default!;
@@ -205,6 +208,7 @@ public sealed partial class DeepFryerSystem : SharedDeepfryerSystem
     /// </summary>
     private void CookItem(EntityUid uid, DeepFryerComponent component, EntityUid item)
     {
+        if (!_freshness.CanUseIngredient(item)) return; // SCM
         if (TryComp<TemperatureComponent>(item, out var tempComp))
         {
             // Push the temperature towards what it should be but no higher.
@@ -243,6 +247,7 @@ public sealed partial class DeepFryerSystem : SharedDeepfryerSystem
     /// </summary>
     private void BurnItem(EntityUid uid, DeepFryerComponent component, EntityUid item)
     {
+        if (!_freshness.CanUseIngredient(item)) return; // SCM
         if (HasComp<FoodComponent>(item) &&
             !HasComp<MobStateComponent>(item) &&
             MetaData(item).EntityPrototype?.ID != component.CharredPrototype)
@@ -286,6 +291,7 @@ public sealed partial class DeepFryerSystem : SharedDeepfryerSystem
     /// </summary>
     private void DeepFry(EntityUid uid, DeepFryerComponent component, EntityUid item)
     {
+        if (!_freshness.CanUseIngredient(item)) return; // SCM
         if (MetaData(item).EntityPrototype?.ID == component.CharredPrototype)
             return;
 
@@ -301,7 +307,9 @@ public sealed partial class DeepFryerSystem : SharedDeepfryerSystem
                 var spawn = SpawnAttachedTo(deepFriable.Output, Transform(uid).Coordinates); // SCM
                 EnsureComp<PreventCrispingComponent>(spawn);
                 _containerSystem.Insert(spawn, component.Storage);
+                EntityManager.System<FoodProcessChemistrySystem>().CarryFoodDelta(item, spawn, thermal: true); // SCM
                 Del(item);
+                _freshness.StartPreparedFood(spawn); // SCM
 
                 // Reduce volume, replace waste
                 component.Solution.RemoveSolution(friableVolume);
@@ -386,7 +394,10 @@ public sealed partial class DeepFryerSystem : SharedDeepfryerSystem
             beingEvent.TurnIntoFood)
             MakeEdible(uid, component, item, solutionQuantity);
         else
+        {
             component.Solution.RemoveSolution(solutionQuantity);
+            if (solutionQuantity > FixedPoint2.Zero) _freshness.StartPreparedFood(item); // SCM
+        }
 
         component.WasteToAdd += solutionQuantity;
     }

@@ -18,30 +18,48 @@ public sealed partial class PlantMutateChemicals : EntityEffect
     {
         var plantholder = args.EntityManager.GetComponent<PlantHolderComponent>(args.TargetEntity);
 
-        if (plantholder.Seed == null || plantholder.Seed.SynthesisCurve != null) // SCM
+        if (plantholder.Seed is not { } seed || seed.Immutable) // SCM
             return;
+
+        // A fertilizer directly metabolized in a tray can run before the ordinary
+        // mutation cycle has made the seed unique. Never alter a sibling/pollen/prototype.
+        args.EntityManager.System<Content.Server.Botany.Systems.PlantHolderSystem>()
+            .EnsureUniqueSeed(args.TargetEntity, plantholder); // SCM
+        seed = plantholder.Seed!;
 
         var random = IoCManager.Resolve<IRobustRandom>();
         var prototypeManager = IoCManager.Resolve<IPrototypeManager>();
-        var chemicals = plantholder.Seed.Chemicals;
+        var chemicals = seed.Chemicals;
         // SCM-start: Lagoon RC73 chooses uniformly from unique available IDs; YAML weight does
         // not influence this mutation. Never add a species reagent, even if a custom table lists one.
         var allowed = PlantChemistryMutationRules.GetWasteReagents(prototypeManager);
 
         if (Mode == PlantChemistryMutationMode.AdjustExisting)
         {
-            if (chemicals.Count == 0)
+            if (seed.BlocksExistingChemicalMutation || chemicals.Count == 0)
                 return;
             var id = random.Pick(chemicals.Keys.ToArray());
             var value = chemicals[id];
-            var nativeMinimum = value.MutationBaselineSet ? value.MutationBaselineMin : value.Min;
-            var preserveSpeciesMinimum = MutationSystem.IsSpeciesOnlyChemical(id) && nativeMinimum >= 1;
-            var preserveWasteMinimum = !value.Inherent && allowed.Contains(id);
             chemicals[id] = PlantChemistryMutationRules.Adjust(value, random.Next(3), random.Prob(0.5f),
-                preserveSpeciesMinimum || preserveWasteMinimum);
+                !value.Inherent && allowed.Contains(id));
             return;
         }
 
+        if (Mode == PlantChemistryMutationMode.FoodMin)
+        {
+            if (plantholder.Dead)
+                return;
+            var food = chemicals.Where(pair => PlantChemistryMutationRules.IsFood(pair.Key) &&
+                pair.Value.Min < pair.Value.Max).Select(pair => pair.Key).ToArray();
+            if (food.Length == 0)
+                return;
+            var id = random.Pick(food);
+            chemicals[id] = PlantChemistryMutationRules.ImproveFoodMinimum(chemicals[id]);
+            return;
+        }
+
+        if (seed.SynthesisLocked)
+            return;
         var choices = allowed.Where(id => !chemicals.ContainsKey(id)).ToArray();
         if (choices.Length == 0)
             return;

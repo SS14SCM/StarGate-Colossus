@@ -94,6 +94,13 @@ namespace Content.Shared.Chemistry.Reaction
             var solution = soln.Comp.Solution;
 
             lowestUnitReactions = FixedPoint2.MaxValue;
+            // SCM-start
+            if (solution.PreventFoodCrafting && reaction.FoodCrafting)
+            {
+                lowestUnitReactions = FixedPoint2.Zero;
+                return false;
+            }
+            // SCM-end
             if (solution.Temperature < reaction.MinimumTemperature)
             {
                 lowestUnitReactions = FixedPoint2.Zero;

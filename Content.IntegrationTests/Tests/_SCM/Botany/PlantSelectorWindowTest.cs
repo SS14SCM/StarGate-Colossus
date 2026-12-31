@@ -1,17 +1,17 @@
-#nullable enable
-using System.Collections.Generic;
-using System.Globalization;
 using System.Linq;
 using System.Numerics;
+using System.Reflection;
 using Content.Client._SCM.Botany.UI;
 using Content.Shared._SCM.Botany.Selection;
+using Content.Shared._SCM.Botany.Selection.Effects;
+using Content.Shared._SCM.Botany.Selection.Map;
 using Content.Shared.Chemistry.Reagent;
-using Robust.Client.Graphics;
+using Content.Shared.FixedPoint;
 using Robust.Client.UserInterface;
 using Robust.Client.UserInterface.Controls;
-using Robust.Shared.Input;
+using Robust.Shared.Configuration;
+using Robust.Shared.GameObjects;
 using Robust.Shared.Localization;
-using Robust.Shared.Map;
 using Robust.Shared.Maths;
 using Robust.Shared.Prototypes;
 
@@ -20,228 +20,119 @@ namespace Content.IntegrationTests.Tests._SCM.Botany;
 [TestFixture]
 public sealed class PlantSelectorWindowTest
 {
-    [TestCase("ru-RU", "Уникальный", "Селекция", 440, 350)]
-    [TestCase("en-US", "Unique", "Selection", 690, 480)]
-    public async Task PlanAndStudyOnlyTheSelectedPath(string culture, string searchText, string title, int width, int height)
+    [TestCase(1280, 720, 1f, "en-US")]
+    [TestCase(1366, 768, 1.25f, "ru-RU")]
+    [TestCase(1024, 768, 1.5f, "ru-RU")]
+    public async Task UniqueActionsAndLongReadingsStayWithinFixedPanels(int pixelWidth, int pixelHeight, float scale, string culture)
     {
-        await using var pair = await PoolManager.GetServerClient(new PoolSettings { Connected = true });
+        await using var pair = await PoolManager.GetServerClient(new PoolSettings { Destructive = true, InLobby = true });
+        var graph = GenomeUniqueLeaves.AttachConfiguredLeaves(
+            GenomeMapGenerator.Generate("visual", "tomato",
+                [new SpeciesTransition("tomato", "blueTomato")], EffectCatalog.GeneratorProperties),
+            EffectCatalog.UniqueProperties);
+        Assert.That(graph.Nodes.Count(n => n.Kind == NodeKind.Unique), Is.EqualTo(3));
+        Assert.That(graph.Nodes.Count(n => n.Kind == NodeKind.Transition), Is.EqualTo(1));
+        foreach (var node in graph.Nodes.Where(n => n.Kind == NodeKind.Unique))
+            Assert.That(graph.Edges.Any(e => e.From == node.Id || e.To == node.Id), Is.False);
         var client = pair.Client;
-        var loc = client.ResolveDependency<ILocalizationManager>();
-        var map = new RoundSelectionMaps(12, 41, ["tomato"]).Get("tomato");
-        var state = SelectionProgress.Start(map);
-        var target = map.Nodes.Last(n => n.Tier == SelectionTier.Keystone).Id;
-        var path = state.PathTo(target).ToArray();
-        var side = map.Neighbors[0].First(id => !path.Contains(id));
-        var rare = map.Nodes.First(n => n.Tier == SelectionTier.Unique).Id;
-        var synth = map.Nodes.Single(n => n.Trait == SelectionTrait.SelectiveSynthesis).Id;
-        var plans = new List<(int Serial, int[] Ids, string? Reagent)>();
-        var purchases = new List<int>();
-        PlantSelectorWindow window = default!;
-        PlantSelectionCanvas canvas = default!;
-        Button buy = default!, next = default!;
-        LineEdit search = default!;
-        OptionButton chooser = default!;
-        CultureInfo? old = null;
-        PlantSelectorUiState Snapshot(int serial = 0, int[]? nodes = null, bool affordable = false, int session = 1,
-            string[]? choices = null, string? quoted = null) => new()
+        await client.WaitAssertion(() =>
         {
-            Session = session, RoundId = 12, LayoutSeed = 41, SpeciesId = "tomato", Owned = 1, Revision = 0,
-            PlanSerial = serial, QuotedNodes = nodes ?? [], CanPurchase = affordable,
-            SynthesisChoices = choices ?? [], QuotedSynthesis = quoted,
-            Cost = nodes != null ? new() { [SelectionProgress.Mutagen] = 50 } : new(),
-            Stored = new() { [SelectionProgress.Mutagen] = int.MaxValue },
-            StoredPrecise = new() { [SelectionProgress.Mutagen] = "123456789012345678901234567890.25" },
-        };
-
-        async Task Press(Control control, Vector2 point)
-        {
-            foreach (var key in new[] { BoundKeyState.Down, BoundKeyState.Up })
+            var loc = client.ResolveDependency<ILocalizationManager>();
+            var original = loc.DefaultCulture;
+            try
             {
-                var pixel = (control.GlobalPosition + point) * control.UIScale;
-                await client.DoGuiEvent(control, new GUIBoundKeyEventArgs(EngineKeyFunctions.UIClick, key,
-                    new ScreenCoordinates(pixel, WindowId.Main), true, point, pixel - control.GlobalPixelPosition));
+                loc.SetCulture(System.Globalization.CultureInfo.GetCultureInfo(culture));
+                var ui = client.ResolveDependency<IUserInterfaceManager>();
+                ui.RootControl.DisableAutoScaling = true;
+                client.ResolveDependency<IConfigurationManager>().SetCVar(Robust.Shared.CVars.DisplayUIScale, scale);
+                var viewport = new Vector2(pixelWidth / scale, pixelHeight / scale);
+                var parent = ui.WindowRoot;
+                parent.Measure(viewport);
+                parent.Arrange(UIBox2.FromDimensions(Vector2.Zero, viewport));
+                using var window = new PlantSelectorWindow();
+                window.Open(Vector2.Zero);
+                T Get<T>(string field) where T : class => (T)typeof(PlantSelectorWindow)
+                    .GetField(field, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window)!;
+                var model = Get<SelectorWindowModel>("_model");
+                var mapControl = Get<SelectorGenomeMapControl>("_map");
+                var balance = Get<Label>("_balance");
+                var cost = Get<Label>("_cost");
+                var rest = Get<Label>("_rest");
+                var choice = Get<OptionButton>("_synthesisChoice");
+                var rare = Get<Button>("_uniqueStudy");
+                var selectedLabel = choice.Children.OfType<BoxContainer>().Single().Children.OfType<Label>().Single();
+                var longest = client.ResolveDependency<IPrototypeManager>().EnumeratePrototypes<ReagentPrototype>()
+                    .OrderByDescending(r => r.LocalizedName.Length).First();
+                var stats = new GamePlantStats(3, 10, 10, 4, 25, 100, null, null, null, GenomeHarvestMode.Repeat, false);
+                var baseline = new GameGenomeBaseline(graph.SpeciesId, null, stats,
+                    [new RecipeEntry(longest.ID, new GenomeRecipeQuantity { Min = 1, Max = 3, PotencyDivisor = 20 }, false)]);
+                // Use the real generated map including detached unique nodes; only the
+                // very long existing reagent label and largest supported physical stock
+                // are stress fixtures, not a forged purchase or changed game rules.
+                var stock = BigInteger.Parse("9876543210987654321098765432109876543210");
+                SelectorWindowSnapshot Snapshot(BigInteger count, long version) =>
+                    new("visual", "sample", "revision", version, graph, "Томат", baseline, stats,
+                        2, 1, 0, ["root"], count / 100, true, ExactMutagenCents: count,
+                        UniquePrices: [new SelectorUniquePriceWire("unique-synthesis", "SCMAurelin", 6000)],
+                        StoredReagents: [new SelectorStoredWire("SCMAurelin", "123456789012345678901")]);
+
+                void Layout()
+                {
+                    window.InvalidateMeasure();
+                    window.Measure(window.SetSize);
+                    window.Arrange(UIBox2.FromDimensions(Vector2.Zero, window.SetSize));
+                }
+                window.SetSnapshot(Snapshot(12000, 1));
+                Layout();
+                var adjacent = graph.Edges.First(e => e.From == "root" || e.To == "root");
+                var chosen = adjacent.From == "root" ? adjacent.To : adjacent.From;
+                Assert.That(model.Toggle(chosen, false), Is.Not.Null);
+                typeof(PlantSelectorWindow).GetMethod("OnMapNodeClicked", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .Invoke(window, ["unique-synthesis"]);
+                Layout();
+                // The real two-dimensional native control contains all ordinary nodes,
+                // transition and isolated unique leaves. Its search is not a second map.
+                var search = Get<LineEdit>("_search");
+                Assert.That(mapControl.SearchMatchCount, Is.EqualTo(graph.Nodes.Count));
+                search.SetText("abcdef-unlikely-word-012345", invokeEvent: true);
+                Assert.That(mapControl.SearchMatchCount, Is.Zero);
+                search.SetText("", invokeEvent: true);
+                Assert.That(mapControl.SearchMatchCount, Is.EqualTo(graph.Nodes.Count));
+                var oldMap = mapControl.Size;
+                var oldBalance = balance.Size;
+                window.SetSnapshot(Snapshot(stock, 2));
+                Layout();
+
+                // Use the target HUD theme, not the donor global stylesheet.
+                Assert.That(rare.Visible && rare.HasStyleClass("SCMConsoleButton"), Is.True);
+                Assert.That(choice.HasStyleClass("SCMConsoleButton"), Is.True);
+                Assert.That(choice.OptionStyleClasses, Does.Contain("SCMConsoleButton"));
+                Assert.That(choice.ToolTip, Is.EqualTo(longest.LocalizedName));
+                Assert.That(selectedLabel.ClipText, Is.True);
+                Assert.That(mapControl.Size, Is.EqualTo(oldMap));
+                Assert.That(balance.Size, Is.EqualTo(oldBalance));
+                Assert.That(window.Width, Is.LessThanOrEqualTo(viewport.X + .1f));
+                Assert.That(window.Height, Is.LessThanOrEqualTo(viewport.Y + .1f));
+
+                var exact = Loc.GetString("plant-selector-window-amount", ("value",
+                    SelectorWindowModel.FormatStoredMutagen(stock, System.Globalization.CultureInfo.CurrentCulture)));
+                Assert.That(balance.Text, Is.EqualTo(exact));
+                Assert.That(balance.ToolTip, Does.StartWith(exact + "\n"));
+                Assert.That(cost.ToolTip, Is.EqualTo(cost.Text));
+                Assert.That(rest.ToolTip, Is.EqualTo(rest.Text));
+                foreach (var label in new[] { balance, cost, rest, selectedLabel })
+                {
+                    Assert.That(label.ClipText, Is.True);
+                    Assert.That(label.Position.X + label.Width, Is.LessThanOrEqualTo(label.Parent!.Width + .1f),
+                        "A long label must not extend past its assigned panel.");
+                }
+                window.Close();
             }
-        }
-
-        async Task Select(int id)
-        {
-            await client.WaitPost(() => canvas.CenterNode(id));
-            await Press(canvas, canvas.Size / 2);
-        }
-
-        async Task Choose(string reagent)
-        {
-            await client.WaitPost(() =>
+            finally
             {
-                window.Measure(window.SetSize);
-                window.Arrange(UIBox2.FromDimensions(Vector2.Zero, window.SetSize));
-            });
-            await Press(chooser, chooser.Size / 2);
-            Button option = default!;
-            await client.WaitAssertion(() =>
-            {
-                var name = client.ResolveDependency<IPrototypeManager>().Index<ReagentPrototype>(reagent).LocalizedName;
-                option = Descendants(chooser.OptionsScroll).OfType<Button>().Single(b => b.Text == name);
-            });
-            await Press(option, option.Size / 2);
-        }
-
-        try
-        {
-            await client.WaitAssertion(() =>
-            {
-                old = loc.DefaultCulture;
-                loc.SetCulture(CultureInfo.GetCultureInfo(culture));
-                window = new PlantSelectorWindow { SetSize = new Vector2(width, height) };
-                window.Plan += (_, _, serial, ids, reagent) => plans.Add((serial, ids, reagent));
-                window.Purchase += (_, _, serial) => purchases.Add(serial);
-                window.Open();
-                window.Update(Snapshot());
-                window.Measure(window.SetSize);
-                window.Arrange(UIBox2.FromDimensions(Vector2.Zero, window.SetSize));
-                var controls = Descendants(window).ToArray();
-                canvas = controls.OfType<PlantSelectionCanvas>().Single();
-                buy = controls.OfType<Button>().Single(b => b.Name == "BuyPlan");
-                next = controls.OfType<Button>().Single(b => b.Name == "NextMatch");
-                search = controls.OfType<LineEdit>().Single();
-                chooser = controls.OfType<OptionButton>().Single(b => b.Name == "SynthesisReagent");
-                Assert.That(chooser.Visible, Is.False);
-                Assert.That(window.Title, Does.Contain(title));
-                var stock = controls.OfType<RichTextLabel>().Single(label => label.Name == "StoredReagents");
-                var separator = CultureInfo.GetCultureInfo(culture).NumberFormat.NumberDecimalSeparator;
-                Assert.That(stock.Text, Does.Contain("123456789012345678901234567890" + separator + "25"));
-                Assert.That(canvas.Size.X, Is.GreaterThan(210));
-                Assert.That(canvas.Size.Y, Is.GreaterThan(70));
-                Assert.That(buy.GlobalRect.Bottom, Is.LessThanOrEqualTo(window.GlobalRect.Bottom));
-                Assert.That(buy.Disabled, Is.True);
-                search.SetText(searchText, invokeEvent: true);
-                Assert.That(BitOperations.PopCount(canvas.Matches), Is.EqualTo(3));
-                Assert.That(map.Nodes.Where(n => (canvas.Matches & 1UL << n.Id) != 0)
-                    .All(n => n.Tier == SelectionTier.Unique && map.Neighbors[n.Id].IsEmpty), Is.True);
-            });
-            await Press(next, next.Size / 2);
-            await client.WaitAssertion(() => Assert.That(canvas.Selected, Is.EqualTo(rare)));
-            await Select(target);
-            await Select(side);
-            var first = plans[0];
-            var branched = plans[^1];
-            Assert.That(first.Ids, Is.EqualTo(path));
-            Assert.That(branched.Ids, Does.Contain(side));
-            await client.WaitAssertion(() =>
-            {
-                window.Update(Snapshot(first.Serial, first.Ids, true));
-                Assert.That(buy.Disabled, Is.True, "An old quote must never arm the new plan.");
-                window.Update(Snapshot(branched.Serial, branched.Ids, true));
-                Assert.That(buy.Disabled, Is.False);
-                window.Update(Snapshot(first.Serial, first.Ids, true));
-                Assert.That(buy.Disabled, Is.False, "A late stale response must not erase the accepted quote.");
-                window.Update(Snapshot(branched.Serial, branched.Ids, false));
-                Assert.That(buy.Disabled, Is.True, "Inventory changed before confirmation.");
-                Assert.That(canvas.Planned, Is.EqualTo(branched.Ids.Aggregate(0UL, (b, id) => b | 1UL << id)));
-            });
-
-            // First click removes an already planned target; second studies its previous path, not the side branch.
-            await Select(target);
-            await Select(target);
-            var only = plans[^1];
-            Assert.That(only.Ids, Is.EqualTo(path));
-            Assert.That(only.Ids, Does.Not.Contain(side));
-            Assert.That(purchases, Is.Empty, "Wait for the exact route to be quoted.");
-            await client.WaitAssertion(() =>
-            {
-                window.Update(Snapshot(only.Serial, only.Ids, true));
-                window.Update(Snapshot(only.Serial, only.Ids, true));
-                Assert.That(purchases, Is.EqualTo(new[] { only.Serial }), "A duplicate state cannot repeat the purchase.");
-                Assert.That(buy.Disabled, Is.True);
-            });
-            // A re-scan can replace a sample without changing its species, topology or revision.
-            // Two single clicks on different samples must not become an auto-purchase on the second sample.
-            await Select(side);
-            var prior = plans[^1];
-            await client.WaitPost(() => window.Update(Snapshot(session: 2)));
-            await Select(side);
-            var fresh = plans[^1];
-            Assert.That(fresh.Ids, Is.EqualTo(new[] { side }));
-            await client.WaitAssertion(() =>
-            {
-                window.Update(Snapshot(fresh.Serial, fresh.Ids, true, session: 2));
-                Assert.That(purchases.Count, Is.EqualTo(1), "A double click may not span sample identities.");
-                Assert.That(buy.Disabled, Is.False);
-                window.Update(Snapshot(prior.Serial, prior.Ids, true));
-                Assert.That(buy.Disabled, Is.False, "An old session must not restore the retired specimen.");
-            });
-            string[] present = ["Nutriment", "Ash"];
-            await client.WaitPost(() => window.Update(Snapshot(session: 3, choices: present)));
-            await Select(rare);
-            await client.WaitAssertion(() => Assert.That(chooser.Visible, Is.False));
-            await Select(synth);
-            var unchosen = plans[^1];
-            Assert.That(unchosen.Ids, Is.EqualTo(new[] { synth }));
-            Assert.That(unchosen.Reagent, Is.Null);
-            await client.WaitAssertion(() =>
-            {
-                window.Update(Snapshot(unchosen.Serial, unchosen.Ids, true, session: 3, choices: present));
-                Assert.That(chooser.Visible, Is.True);
-                Assert.That(chooser.ItemCount, Is.EqualTo(3), "Two present reagents plus explicit placeholder.");
-                Assert.That(buy.Disabled, Is.True, "Server cannot arm an unchosen chemical.");
-            });
-
-            await Choose("Ash");
-            var ash = plans[^1];
-            Assert.That(ash.Reagent, Is.EqualTo("Ash"));
-            await client.WaitAssertion(() =>
-            {
-                window.Update(Snapshot(ash.Serial, ash.Ids, true, 3, present, "Nutriment"));
-                Assert.That(buy.Disabled, Is.True, "The same plan and serial cannot authorize the wrong substance.");
-                window.Update(Snapshot(ash.Serial, ash.Ids, true, 3, present, "Ash"));
-                Assert.That(buy.Disabled, Is.False);
-                Assert.That(purchases.Count, Is.EqualTo(1));
-            });
-            await Choose("Nutriment");
-            var nutrient = plans[^1];
-            Assert.That(nutrient.Serial, Is.GreaterThan(ash.Serial));
-            Assert.That(nutrient.Reagent, Is.EqualTo("Nutriment"));
-            await client.WaitAssertion(() =>
-            {
-                window.Update(Snapshot(ash.Serial, ash.Ids, true, 3, present, "Ash"));
-                Assert.That(buy.Disabled, Is.True, "An old choice cannot arm the replacement.");
-                window.Update(Snapshot(nutrient.Serial, nutrient.Ids, true, 3, present, "Nutriment"));
-                Assert.That(buy.Disabled, Is.False);
-            });
-            await Press(buy, buy.Size / 2);
-            await client.WaitAssertion(() =>
-            {
-                Assert.That(purchases.Count, Is.EqualTo(2));
-                Assert.That(purchases[^1], Is.EqualTo(nutrient.Serial));
-                // No longer present in the authoritative recipe, even if a stale confirm says otherwise.
-                window.Update(Snapshot(nutrient.Serial, nutrient.Ids, true, 3, ["Ash"], "Nutriment"));
-                Assert.That(chooser.ItemCount, Is.EqualTo(2));
-                Assert.That(buy.Disabled, Is.True);
-                Assert.That(plans[^1].Reagent, Is.Null);
-                window.Update(Snapshot(session: 4, choices: ["Water"]));
-                Assert.That(chooser.Visible, Is.False);
-            });
-
-        }
-        finally
-        {
-            await client.WaitPost(() =>
-            {
-                window?.Close();
-                if (old != null)
-                    loc.SetCulture(old);
-            });
-        }
+                loc.DefaultCulture = original!;
+            }
+        });
         await pair.CleanReturnAsync();
-    }
-
-    private static IEnumerable<Control> Descendants(Control root)
-    {
-        foreach (var child in root.Children)
-        {
-            yield return child;
-            foreach (var nested in Descendants(child))
-                yield return nested;
-        }
     }
 }

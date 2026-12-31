@@ -1,5 +1,5 @@
 ﻿ent-SCMLocalPlantSelector = plant selector
-    .desc = Opens the selection map of a living plant. Fill with selection reagents and use on the tray.
+    .desc = Opens the selection map of a seed packet or a living plant. It can be installed in a plant analyzer.
 scm-local-selector-reserve = Unstable mutagen in reserve: { $available } u.
 scm-local-selector-invalid = This plant cannot be selected.
 scm-local-selector-withdraw = Withdraw { $reagent } into container
