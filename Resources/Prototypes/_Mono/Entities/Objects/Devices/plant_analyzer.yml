@@ -12,9 +12,11 @@
       shader: unshaded
     # SCM-start
     - state: selector-mounted
+      offset: 0.28125, 0
       map: [ "selector-mounted" ]
       visible: false
     - state: selector-mounted-glow
+      offset: 0.28125, 0
       map: [ "selector-mounted-glow" ]
       shader: unshaded
       visible: false

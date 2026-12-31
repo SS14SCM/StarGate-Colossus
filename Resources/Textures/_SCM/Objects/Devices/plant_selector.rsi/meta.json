@@ -1,7 +1,7 @@
 {
   "version": 1,
   "license": "CC-BY-SA-3.0",
-  "copyright": "Original plant selector artwork for StarGate: Colossus. Inventory design generated with OpenAI and pixel-hinted; original in-hand states drawn for this item. No donor sprite pixels used.",
+  "copyright": "StarGate: Colossus selector B sprite and directional hand views, AI-assisted pixel art (OpenAI Codex), 2027. Mirrored handle pixels derived from plant_analyzer.rsi; original reference and palette from tgstation at https://github.com/tgstation/tgstation/blob/f032bb1d4d982d4ee57c214c18238aaddb45d512/icons/obj/devices/scanner.dmi, CC BY-SA 3.0.",
   "size": {
     "x": 32,
     "y": 32
