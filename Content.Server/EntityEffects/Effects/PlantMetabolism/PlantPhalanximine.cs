@@ -1,4 +1,5 @@
 using Content.Server.Botany.Components;
+using Content.Server.Botany.Systems; // SCM
 using Content.Shared.EntityEffects;
 using JetBrains.Annotations;
 using Robust.Shared.Prototypes;
@@ -16,7 +17,13 @@ public sealed partial class PlantPhalanximine : EntityEffect
                                 plantHolderComp.Seed.Immutable)
             return;
 
-        plantHolderComp.Seed.Viable = true;
+        // SCM-start
+        if (!plantHolderComp.Seed.Viable)
+        {
+            args.EntityManager.System<PlantHolderSystem>().EnsureUniqueSeed(args.TargetEntity, plantHolderComp);
+            plantHolderComp.Seed!.Viable = true;
+        }
+        // SCM-end
     }
 
     protected override string? ReagentEffectGuidebookText(IPrototypeManager prototype, IEntitySystemManager entSys) => Loc.GetString("reagent-effect-guidebook-plant-phalanximine", ("chance", Probability));

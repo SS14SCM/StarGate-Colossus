@@ -142,6 +142,13 @@ public sealed class UpgradeExamineEvent : EntityEventArgs
         _message = message;
     }
 
+    // SCM-start: qualitative improvements do not have a meaningful numerical level.
+    public void AddMarkupLine(string localizedMarkup)
+    {
+        _message.TryAddMarkup(localizedMarkup + '\n', out _);
+    }
+    // SCM-end
+
     /// <summary>
     /// Add a line to the upgrade examine tooltip with a percentage-based increase or decrease.
     /// </summary>

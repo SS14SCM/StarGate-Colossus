@@ -77,6 +77,14 @@
   name: industrial reagent grinder
   description: An industrial reagent grinder.
   components:
+  # SCM-start
+  - type: SCMGrinderCryostasis
+  - type: ItemSlots
+    slots:
+      scmCryostasis:
+        whitelist:
+          tags: [SCMGrinderCryostasisModule]
+  # SCM-end
   - type: SolutionContainerManager
     solutions:
       output:

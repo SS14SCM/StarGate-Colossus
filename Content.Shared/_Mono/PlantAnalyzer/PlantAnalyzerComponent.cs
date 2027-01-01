@@ -1,10 +1,10 @@
 using Content.Shared.DoAfter;
+using Content.Shared._SCM.Botany; // SCM
 using Robust.Shared.Audio;
 using Robust.Shared.GameStates;
 
 namespace Content.Shared._Mono.PlantAnalyzer;
 
-// SCM: gene engineering removed, the analyzer only scans.
 [RegisterComponent, NetworkedComponent]
 public sealed partial class PlantAnalyzerComponent : Component
 {
@@ -32,4 +32,12 @@ public sealed partial class PlantAnalyzerComponent : Component
     public float MaxScanRange = 2.5f;
 
     public TimeSpan NextUpdate;
+
+    // SCM-start: transient samples belong to the physical analyzer, not to the player or prototype.
+    public readonly List<AnalyzerGeneSample> Bank = new();
+    public EntityUid? ScanUser;
+    public ulong ScanOccupantRevision;
+    public string? ScanSpecies;
+    public uint GeneRevision;
+    // SCM-end
 }

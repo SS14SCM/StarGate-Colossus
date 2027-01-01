@@ -1,0 +1,55 @@
+{
+    "version": 1,
+    "license": "CC-BY-SA-3.0",
+    "copyright": "Plant analyzer redesigned for DeepLagoon Station. Original reference and palette: Taken from tgstation at commit https://github.com/tgstation/tgstation/blob/f032bb1d4d982d4ee57c214c18238aaddb45d512/icons/obj/devices/scanner.dmi. New pixel art and hand views by OpenAI Codex (AI-generated), 2026. CC BY-SA 3.0. StarGate: Colossus docked selector overlay and mounted-hand additions adapted to the approved Colossus selector by OpenAI Codex (AI-assisted pixel art), 2026. Other artwork retained byte-for-byte from DeepLagoon PR #165 d371e50. Docked B selector and mounted held states revised with AI-assisted pixel art, 2027; mirrored original analyzer grip.",
+    "size": {
+        "x": 32,
+        "y": 32
+    },
+    "states": [
+        {
+            "name": "icon"
+        },
+        {
+            "name": "analyzer",
+            "delays": [
+                [
+                    0.1,
+                    0.1,
+                    0.1,
+                    0.1,
+                    0.1,
+                    0.1,
+                    0.1,
+                    0.1,
+                    0.1,
+                    0.1,
+                    0.1,
+                    0.1
+                ]
+            ]
+        },
+        {
+            "name": "selector-mounted"
+        },
+        {
+            "name": "selector-mounted-glow"
+        },
+        {
+            "name": "inhand-left",
+            "directions": 4
+        },
+        {
+            "name": "mounted-inhand-left",
+            "directions": 4
+        },
+        {
+            "name": "inhand-right",
+            "directions": 4
+        },
+        {
+            "name": "mounted-inhand-right",
+            "directions": 4
+        }
+    ]
+}

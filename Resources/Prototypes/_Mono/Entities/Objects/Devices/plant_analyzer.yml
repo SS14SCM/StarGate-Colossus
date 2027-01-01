@@ -5,24 +5,49 @@
   description: A handheld device that allows you to scan seeds and plants to get detailed information about their genes.
   components:
   - type: Sprite
-    sprite: _NF/Objects/Devices/plant_analyzer.rsi
+    sprite: _SCM/Objects/Devices/plant_analyzer.rsi
     layers:
-    - state: plantanalyzer
-    - state: unshaded
+    - state: icon
+    - state: analyzer
       shader: unshaded
+    # SCM-start
+    - state: selector-mounted
+      offset: 0.28125, 0
+      map: [ "selector-mounted" ]
+      visible: false
+    - state: selector-mounted-glow
+      offset: 0.28125, 0
+      map: [ "selector-mounted-glow" ]
+      shader: unshaded
+      visible: false
   - type: Item
+    sprite: _SCM/Objects/Devices/plant_analyzer.rsi
     storedRotation: -90
-  - type: ActivatableUI
-    key: enum.PlantAnalyzerUiKey.Key
-    inHandsOnly: true
+  - type: ContainerContainer
+    containers:
+      plant-selector-module: !type:ContainerSlot {}
+  - type: ItemSlots
+    slots:
+      plant-selector-module:
+        swap: false
+        whitelist:
+          components:
+          - SelectorReserve
+        insertSound: null
+        ejectSound: null
+    # SCM-end
   - type: UserInterface
     interfaces:
       enum.PlantAnalyzerUiKey.Key:
         type: PlantAnalyzerBoundUserInterface
+        interactionRange: 0 # SCM: permission is checked per scan, gene write and mounted selector transaction.
+      enum.PlantSelectorUiKey.Key: # SCM
+        type: PlantSelectorBoundUserInterface
+        interactionRange: 0
   - type: PlantAnalyzer
     settings:
       scanDelay: 0.8
-    scanningEndSound: # SCM: gene engineering sounds removed
+    scanningEndSound:
       path: "/Audio/Items/Medical/healthscanner.ogg"
   - type: ItemToggle
     onUse: false

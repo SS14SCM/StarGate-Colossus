@@ -163,3 +163,7 @@
       containers:
         storagebase: !type:Container
     - type: AntiRottingContainer
+    # SCM-start
+    - type: SCMFoodColdStorage
+      containerId: storagebase
+    # SCM-end

@@ -90,6 +90,7 @@
   mutationPrototypes:
     - mimana
     - monkanana # Lua
+    - SCMBumanPlants # SCM
   harvestRepeat: Repeat
   lifespan: 50
   maturation: 6
@@ -130,6 +131,7 @@
       Min: 1
       Max: 5
       PotencyDivisor: 20
+      speciesOnly: true # SCM
     Nutriment:
       Min: 1
       Max: 2
@@ -597,10 +599,8 @@
   packetPrototype: BloodTomatoSeeds
   productPrototypes:
     - FoodBloodTomato
-  # SCM-start: no killer tomato mutation
-  # mutationPrototypes:
-  #   - killerTomato
-  # SCM-end
+  mutationPrototypes: # SCM
+    - killerTomato
   harvestRepeat: Repeat
   lifespan: 60
   maturation: 8
@@ -612,11 +612,55 @@
   idealLight: 8
   idealHeat: 298
   splatPrototype: PuddleSplatter
+  variantReplaces: [Blood] # SCM
+  variantOptions: # SCM
+    Blood:
+      Min: 1
+      Max: 10
+      PotencyDivisor: 10
+      speciesOnly: true # SCM
+    InsectBlood:
+      Min: 1
+      Max: 10
+      PotencyDivisor: 10
+    CopperBlood:
+      Min: 1
+      Max: 10
+      PotencyDivisor: 10
+    AmmoniaBlood:
+      Min: 1
+      Max: 10
+      PotencyDivisor: 10
+    GoblinBlood:
+      Min: 1
+      Max: 10
+      PotencyDivisor: 10
+    AriralBlood:
+      Min: 1
+      Max: 10
+      PotencyDivisor: 10
+    Slime:
+      Min: 1
+      Max: 10
+      PotencyDivisor: 10
+    Sap:
+      Min: 1
+      Max: 10
+      PotencyDivisor: 10
+    ZombieBlood:
+      Min: 1
+      Max: 10
+      PotencyDivisor: 10
+    Ichor:
+      Min: 0.5
+      Max: 3
+      PotencyDivisor: 40
   chemicals:
     Blood:
       Min: 1
       Max: 10
       PotencyDivisor: 10
+      speciesOnly: true # SCM
     Vitamin:
       Min: 1
       Max: 4
@@ -631,7 +675,7 @@
   packetPrototype: KillerTomatoSeeds
   productPrototypes:
     - MobTomatoKiller
-  harvestRepeat: Repeat
+  harvestRepeat: SelfHarvest # SCM
   lifespan: 25
   maturation: 15
   production: 6
@@ -644,6 +688,13 @@
   growthStages: 2
   splatPrototype: PuddleSplatter
   chemicals:
+    # SCM-start
+    SCMFangsap:
+      Min: 1
+      Max: 5
+      PotencyDivisor: 20
+      speciesOnly: true
+    # SCM-end
     Blood:
       Min: 1
       Max: 10
@@ -1071,6 +1122,8 @@
   packetPrototype: DeathNettleSeeds
   productPrototypes:
     - DeathNettle
+  mutationPrototypes: # SCM
+    - SCMPoisonDeathNettlePlants
   lifespan: 25
   maturation: 8
   production: 6
@@ -1146,6 +1199,7 @@
       Min: 1
       Max: 10
       PotencyDivisor: 10
+      speciesOnly: true # SCM
     Nutriment:
       Min: 1
       Max: 4
@@ -1322,6 +1376,13 @@
   growthStages: 6
   waterConsumption: 0.60
   chemicals:
+    # SCM-start
+    SCMAurelin:
+      Min: 1
+      Max: 5
+      PotencyDivisor: 20
+      speciesOnly: true
+    # SCM-end
     Nutriment:
       Min: 1
       Max: 2
@@ -1330,6 +1391,7 @@
       Min: 1
       Max: 3
       PotencyDivisor: 35
+      speciesOnly: true # SCM
     SpaceDrugs:
       Min: 1
       Max: 5
@@ -1586,6 +1648,7 @@
       Min: 1
       Max: 15
       PotencyDivisor: 5
+      speciesOnly: true # SCM
 
 - type: seed
   id: koibean
@@ -1955,6 +2018,7 @@
       Min: 4
       Max: 8
       PotencyDivisor: 30
+      speciesOnly: true # SCM
 
 - type: seed
   id: cherry
@@ -2004,6 +2068,7 @@
       Min: 1
       Max: 1
       PotencyDivisor: 4
+      speciesOnly: true # SCM
     Nutriment:
       Min: 1
       Max: 2

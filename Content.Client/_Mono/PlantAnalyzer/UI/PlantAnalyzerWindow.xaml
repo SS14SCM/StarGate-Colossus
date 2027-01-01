@@ -9,23 +9,30 @@ SPDX-License-Identifier: AGPL-3.0-or-later AND MIT
 <controls:FancyWindow xmlns="https://spacestation14.io"
                       xmlns:controls="using:Content.Client.UserInterface.Controls"
                       xmlns:botany="clr-namespace:Content.Client._SCM.Botany.UI"
+                      xmlns:analyzer="clr-namespace:Content.Client._Mono.PlantAnalyzer.UI"
                       Title="{Loc 'plant-analyzer-interface-title'}"
                       Resizable="False"
                       MinWidth="760"
                       MinHeight="520">
-    <BoxContainer Orientation="Horizontal" Margin="6" SeparationOverride="6" VerticalExpand="True">
+    <ScrollContainer Name="AnalyzerScroll" HScrollEnabled="False" VScrollEnabled="False" Margin="6" HorizontalExpand="True" VerticalExpand="True">
+    <BoxContainer Name="AnalyzerColumns" Orientation="Horizontal" MinWidth="730" SeparationOverride="6" VerticalExpand="True">
 
         <PanelContainer StyleClasses="SCMConsoleSection" MinWidth="250" MaxWidth="250">
             <BoxContainer Orientation="Vertical" Margin="6" SeparationOverride="4" VerticalExpand="True">
                 <Label Name="PlantName" StyleClasses="SCMConsoleHeaderLabel" HorizontalAlignment="Center" ClipText="True" />
-                <BoxContainer HorizontalAlignment="Center" SetSize="64 64">
+                <!-- SCM: scan result sections are hidden until there is a result. -->
+                <BoxContainer Name="PlantPortrait" HorizontalAlignment="Center" SetSize="64 64">
                     <EntityPrototypeView Name="ProductView" Scale="2 2" SetSize="64 64" />
                     <SpriteView Name="PacketView" OverrideDirection="South" Scale="2 2" SetSize="64 64" Visible="False" />
                 </BoxContainer>
+                <!-- SCM-start: the physical selector is optional and its window remains independent. -->
+                <Button Name="SelectorOpen" StyleClasses="SCMConsoleButton" Text="{Loc 'scm-selector-title'}" Visible="False" />
+                <RichTextLabel Name="StaleReading" MinHeight="18" Visible="False" />
+                <!-- SCM-end -->
                 <Label Name="NoData" Text="{Loc 'plant-analyzer-window-no-seed-information-text'}" StyleClasses="SCMConsoleCaption" HorizontalAlignment="Center" />
 
                 <!-- Characteristics -->
-                <PanelContainer StyleClasses="SCMConsoleInset">
+                <PanelContainer Name="TraitsPanel" StyleClasses="SCMConsoleInset">
                     <BoxContainer Orientation="Vertical" Margin="8 6">
                         <Label Text="{Loc 'botany-ui-section-traits'}" StyleClasses="SCMConsoleHeaderLabel" Margin="0 0 0 4" />
                         <GridContainer Columns="3" HorizontalExpand="True">
@@ -38,30 +45,44 @@ SPDX-License-Identifier: AGPL-3.0-or-later AND MIT
                             <Label Text="{Loc 'botany-ui-harvest-type'}" StyleClasses="SCMConsoleKey" Margin="0 0 8 0" />
                             <Label Name="HarvestType" StyleClasses="SCMConsoleValue" />
                             <Control />
-                            <Label Text="{Loc 'botany-ui-endurance'}" StyleClasses="SCMConsoleKey" Margin="0 0 8 0" />
-                            <Label Name="Endurance" StyleClasses="SCMConsoleValue" />
-                            <Label Name="EnduranceDelta" StyleClasses="SCMConsoleCaption" />
-                            <Label Text="{Loc 'botany-ui-yield'}" StyleClasses="SCMConsoleKey" Margin="0 0 8 0" />
-                            <Label Name="Yield" StyleClasses="SCMConsoleValue" />
-                            <Label Name="YieldDelta" StyleClasses="SCMConsoleCaption" />
-                            <Label Text="{Loc 'botany-ui-lifespan'}" StyleClasses="SCMConsoleKey" Margin="0 0 8 0" />
-                            <Label Name="Lifespan" StyleClasses="SCMConsoleValue" />
-                            <Label Name="LifespanDelta" StyleClasses="SCMConsoleCaption" />
-                            <Label Text="{Loc 'botany-ui-maturation'}" StyleClasses="SCMConsoleKey" Margin="0 0 8 0" />
-                            <Label Name="Maturation" StyleClasses="SCMConsoleValue" />
-                            <Label Name="MaturationDelta" StyleClasses="SCMConsoleCaption" />
-                            <Label Text="{Loc 'botany-ui-production'}" StyleClasses="SCMConsoleKey" Margin="0 0 8 0" />
-                            <Label Name="Production" StyleClasses="SCMConsoleValue" />
-                            <Label Name="ProductionDelta" StyleClasses="SCMConsoleCaption" />
-                            <Label Text="{Loc 'botany-ui-potency'}" StyleClasses="SCMConsoleKey" Margin="0 0 8 0" />
-                            <Label Name="Potency" StyleClasses="SCMConsoleValue" />
-                            <Label Name="PotencyDelta" StyleClasses="SCMConsoleCaption" />
                         </GridContainer>
+                        <!-- SCM-start: clicking a full characteristic row selects its raw gene. -->
+                        <analyzer:AnalyzerGeneRow Name="EnduranceRow" Orientation="Horizontal" SeparationOverride="4" MinHeight="20">
+                            <Label Text="{Loc 'botany-ui-endurance'}" StyleClasses="SCMConsoleKey" HorizontalExpand="True" />
+                            <Label Name="Endurance" StyleClasses="SCMConsoleValue" MinWidth="39" />
+                            <Label Name="EnduranceDelta" StyleClasses="SCMConsoleCaption" MinWidth="43" />
+                        </analyzer:AnalyzerGeneRow>
+                        <analyzer:AnalyzerGeneRow Name="YieldRow" Orientation="Horizontal" SeparationOverride="4" MinHeight="20">
+                            <Label Text="{Loc 'botany-ui-yield'}" StyleClasses="SCMConsoleKey" HorizontalExpand="True" />
+                            <Label Name="Yield" StyleClasses="SCMConsoleValue" MinWidth="39" />
+                            <Label Name="YieldDelta" StyleClasses="SCMConsoleCaption" MinWidth="43" />
+                        </analyzer:AnalyzerGeneRow>
+                        <analyzer:AnalyzerGeneRow Name="LifespanRow" Orientation="Horizontal" SeparationOverride="4" MinHeight="20">
+                            <Label Text="{Loc 'botany-ui-lifespan'}" StyleClasses="SCMConsoleKey" HorizontalExpand="True" />
+                            <Label Name="Lifespan" StyleClasses="SCMConsoleValue" MinWidth="39" />
+                            <Label Name="LifespanDelta" StyleClasses="SCMConsoleCaption" MinWidth="43" />
+                        </analyzer:AnalyzerGeneRow>
+                        <analyzer:AnalyzerGeneRow Name="MaturationRow" Orientation="Horizontal" SeparationOverride="4" MinHeight="20">
+                            <Label Text="{Loc 'botany-ui-maturation'}" StyleClasses="SCMConsoleKey" HorizontalExpand="True" />
+                            <Label Name="Maturation" StyleClasses="SCMConsoleValue" MinWidth="39" />
+                            <Label Name="MaturationDelta" StyleClasses="SCMConsoleCaption" MinWidth="43" />
+                        </analyzer:AnalyzerGeneRow>
+                        <analyzer:AnalyzerGeneRow Name="ProductionRow" Orientation="Horizontal" SeparationOverride="4" MinHeight="20">
+                            <Label Text="{Loc 'botany-ui-production'}" StyleClasses="SCMConsoleKey" HorizontalExpand="True" />
+                            <Label Name="Production" StyleClasses="SCMConsoleValue" MinWidth="39" />
+                            <Label Name="ProductionDelta" StyleClasses="SCMConsoleCaption" MinWidth="43" />
+                        </analyzer:AnalyzerGeneRow>
+                        <analyzer:AnalyzerGeneRow Name="PotencyRow" Orientation="Horizontal" SeparationOverride="4" MinHeight="20">
+                            <Label Text="{Loc 'botany-ui-potency'}" StyleClasses="SCMConsoleKey" HorizontalExpand="True" />
+                            <Label Name="Potency" StyleClasses="SCMConsoleValue" MinWidth="39" />
+                            <Label Name="PotencyDelta" StyleClasses="SCMConsoleCaption" MinWidth="43" />
+                        </analyzer:AnalyzerGeneRow>
+                        <!-- SCM-end -->
                     </BoxContainer>
                 </PanelContainer>
 
                 <!-- Warnings -->
-                <PanelContainer StyleClasses="SCMConsoleInset" VerticalExpand="True">
+                <PanelContainer Name="WarningsPanel" StyleClasses="SCMConsoleInset" VerticalExpand="True">
                     <BoxContainer Orientation="Vertical" Margin="8 6">
                         <Label Text="{Loc 'botany-ui-section-warnings'}" StyleClasses="SCMConsoleHeaderLabel" Margin="0 0 0 4" />
                         <BoxContainer Name="Warnings" Orientation="Vertical" />
@@ -70,7 +91,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later AND MIT
             </BoxContainer>
         </PanelContainer>
 
-        <BoxContainer Orientation="Vertical" HorizontalExpand="True" SeparationOverride="4">
+        <BoxContainer Name="ScanDetails" Orientation="Vertical" HorizontalExpand="True" SeparationOverride="4">
 
             <!-- Plant status -->
             <PanelContainer Name="StatusPanel" StyleClasses="SCMConsoleInset">
@@ -84,7 +105,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later AND MIT
             </PanelContainer>
 
             <!-- Required conditions -->
-            <PanelContainer StyleClasses="SCMConsoleInset">
+            <PanelContainer Name="ConditionsPanel" StyleClasses="SCMConsoleInset">
                 <BoxContainer Orientation="Vertical" Margin="8 6">
                     <Label Text="{Loc 'botany-ui-section-conditions'}" StyleClasses="SCMConsoleHeaderLabel" Margin="0 0 0 4" />
                     <GridContainer Columns="2" VSeparationOverride="6" HSeparationOverride="6" HorizontalExpand="True">
@@ -99,7 +120,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later AND MIT
             </PanelContainer>
 
             <!-- Gas exchange -->
-            <BoxContainer SeparationOverride="4">
+            <BoxContainer Name="GasPanel" SeparationOverride="4">
                 <PanelContainer StyleClasses="SCMConsoleInset" HorizontalExpand="True">
                     <BoxContainer Orientation="Vertical" Margin="8 6">
                         <Label Text="{Loc 'botany-ui-section-consumed-gases'}" StyleClasses="SCMConsoleHeaderLabel" Margin="0 0 0 4" />
@@ -121,7 +142,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later AND MIT
             <!-- Harvest chemicals -->
             <PanelContainer StyleClasses="SCMConsoleInset">
                 <BoxContainer Orientation="Vertical" Margin="8 6">
-                    <Label Text="{Loc 'botany-ui-section-chemicals'}" StyleClasses="SCMConsoleHeaderLabel" Margin="0 0 0 4" />
+                    <Label Name="ChemicalsHeading" Text="{Loc 'botany-ui-section-chemicals'}" StyleClasses="SCMConsoleHeaderLabel" Margin="0 0 0 4" />
                     <ScrollContainer MaxHeight="130" HScrollEnabled="False" ReturnMeasure="True">
                         <BoxContainer Name="Chemicals" Orientation="Vertical" />
                     </ScrollContainer>
@@ -129,11 +150,13 @@ SPDX-License-Identifier: AGPL-3.0-or-later AND MIT
             </PanelContainer>
 
             <!-- Mutations -->
-            <PanelContainer StyleClasses="SCMConsoleInset" VerticalExpand="True">
+            <PanelContainer Name="MutationsPanel" StyleClasses="SCMConsoleInset" VerticalExpand="True">
                 <BoxContainer Orientation="Vertical" Margin="8 6">
                     <Label Text="{Loc 'botany-ui-section-mutations'}" StyleClasses="SCMConsoleHeaderLabel" Margin="0 0 0 4" />
                     <BoxContainer Orientation="Horizontal" VerticalExpand="True">
-                        <BoxContainer Name="Mutations" Orientation="Vertical" HorizontalExpand="True" />
+                        <ScrollContainer Name="MutationScroll" HScrollEnabled="False" VerticalExpand="True" HorizontalExpand="True" MinHeight="64">
+                            <BoxContainer Name="Mutations" Orientation="Vertical" HorizontalExpand="True" />
+                        </ScrollContainer>
                         <BoxContainer Name="MutationLevels" Orientation="Horizontal">
                             <PanelContainer StyleClasses="LowDivider" VerticalExpand="True" SetWidth="2" Margin="8 0" />
                             <GridContainer Columns="2">
@@ -148,4 +171,5 @@ SPDX-License-Identifier: AGPL-3.0-or-later AND MIT
             </PanelContainer>
         </BoxContainer>
     </BoxContainer>
+    </ScrollContainer>
 </controls:FancyWindow>

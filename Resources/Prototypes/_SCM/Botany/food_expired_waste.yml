@@ -1,0 +1,15 @@
+- type: entity
+  id: SCMFoodExpiredWaste
+  parent: BaseItem
+  name: spoiled food
+  description: The food has spoiled. It is no longer suitable for cooking.
+  components:
+  - type: SCMExpiredFood
+  - type: Sprite
+    sprite: _SCM/Objects/Specific/Hydroponics/expired_waste.rsi
+    state: icon
+  - type: Item
+    size: Small
+  - type: Tag
+    tags:
+    - Trash

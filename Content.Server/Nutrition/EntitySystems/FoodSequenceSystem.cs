@@ -1,3 +1,6 @@
+using Content.Server._SCM.Botany; // SCM
+using Content.Shared.FixedPoint; // SCM
+using Content.Server._SCM.Stacks; // SCM
 using System.Numerics;
 using System.Text;
 using Content.Server.Nutrition.Components;
@@ -19,6 +22,7 @@ namespace Content.Server.Nutrition.EntitySystems;
 public sealed partial class FoodSequenceSystem : SharedFoodSequenceSystem
 {
     [Dependency] private SharedSolutionContainerSystem _solutionContainer = default!;
+    [Dependency] private SCMFoodFreshnessSystem _freshness = default!; // SCM
     [Dependency] private SharedPopupSystem _popup = default!;
     [Dependency] private MetaDataSystem _metaData = default!;
     [Dependency] private MobStateSystem _mobState = default!;
@@ -58,6 +62,7 @@ public sealed partial class FoodSequenceSystem : SharedFoodSequenceSystem
 
     private bool TryMetamorph(Entity<FoodSequenceStartPointComponent> start)
     {
+        if (!_freshness.CanUseIngredient(start.Owner)) return false; // SCM
         List<MetamorphRecipePrototype> availableRecipes = new();
         foreach (var recipe in _proto.EnumeratePrototypes<MetamorphRecipePrototype>())
         {
@@ -100,7 +105,9 @@ public sealed partial class FoodSequenceSystem : SharedFoodSequenceSystem
 
         _solutionContainer.RemoveAllSolution(resultSoln.Value); //Remove all YML reagents
         resultSoln.Value.Comp.Solution.MaxVolume = startSoln.Value.Comp.Solution.MaxVolume;
+        resultSolution.PreventFoodCrafting = true; // SCM
         _solutionContainer.TryAddSolution(resultSoln.Value, startSolution);
+        _freshness.StartPreparedFood(result); // SCM
 
         MergeFlavorProfiles(start, result);
         MergeTrash(start, result);
@@ -109,6 +116,8 @@ public sealed partial class FoodSequenceSystem : SharedFoodSequenceSystem
 
     private bool TryAddFoodElement(Entity<FoodSequenceStartPointComponent> start, Entity<FoodSequenceElementComponent> element, EntityUid? user = null)
     {
+        if (!_freshness.CanUseIngredient(start.Owner) || !_freshness.CanUseIngredient(element.Owner)) // SCM
+            return false; // SCM
         // we can't add a live mouse to a burger.
         if (!TryComp<FoodComponent>(element, out var elementFood))
             return false;
@@ -146,11 +155,13 @@ public sealed partial class FoodSequenceSystem : SharedFoodSequenceSystem
             start.Comp.Finished = true;
 
         UpdateFoodName(start);
+        EntityManager.System<UnitStackSystem>().DetachRest(element.Owner); // SCM: pay exactly one layer
         MergeFoodSolutions(start, element);
         MergeFlavorProfiles(start, element);
         MergeTrash(start, element);
         MergeTags(start, element);
 
+        _freshness.StartPreparedFood(start.Owner); // SCM
         var ev = new FoodSequenceIngredientAddedEvent(start, element, elementProto, user);
         RaiseLocalEvent(start, ev);
 
@@ -213,7 +224,16 @@ public sealed partial class FoodSequenceSystem : SharedFoodSequenceSystem
         if (!_solutionContainer.TryGetSolution(element, elementFood.Solution, out _, out var elementSolution))
             return;
 
-        startSolution.MaxVolume += elementSolution.MaxVolume;
+        // SCM-start
+        var baseRoom = FoodSolutionAccess.Remaining(EntityManager, start, startFood.Solution, startSolution);
+        var layerRoom = FoodSolutionAccess.Remaining(EntityManager, element, elementFood.Solution, elementSolution);
+        if (baseRoom.HasValue || layerRoom.HasValue)
+            startSolution.MaxVolume = startSolution.Volume + elementSolution.Volume +
+                                      (baseRoom ?? FixedPoint2.Zero) + (layerRoom ?? FixedPoint2.Zero);
+        else
+            startSolution.MaxVolume += elementSolution.MaxVolume;
+        startSolution.PreventFoodCrafting = true;
+        // SCM-end
         _solutionContainer.TryAddSolution(startSolutionEntity.Value, elementSolution);
     }
 

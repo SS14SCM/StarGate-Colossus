@@ -39,6 +39,9 @@ namespace Content.Shared.Kitchen
         [DataField("time")]
         public uint CookTime { get; private set; } = 5;
 
+        /// <summary>For one produce item cooked into one food item without additional ingredients.</summary> // SCM
+        [DataField] public bool PreserveProduceSolution; // SCM
+
         // Frontier: separate microwave recipe types.
 
         [DataField(customTypeSerializer: typeof(FlagSerializer<MicrowaveRecipeTypeFlags>))]

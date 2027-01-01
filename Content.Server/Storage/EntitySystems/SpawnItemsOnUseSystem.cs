@@ -1,3 +1,6 @@
+using Content.Server._SCM.Botany; // SCM
+using Content.Server.Nutrition.Components; // SCM
+using Content.Server.Nutrition.EntitySystems; // SCM
 using Content.Server.Administration.Logs;
 using Content.Server.Cargo.Systems;
 using Content.Server.Storage.Components;
@@ -69,6 +72,9 @@ namespace Content.Server.Storage.EntitySystems
             if (component.Uses <= 0)
                 return;
 
+            if (HasComp<FoodProcessChemistryComponent>(uid) && !EntityManager.System<SCMFoodFreshnessSystem>().CanUseIngredient(uid)) // SCM
+                return; // SCM
+
             var coords = Transform(args.User).Coordinates;
             var spawnEntities = GetSpawns(component.Items, _random);
             EntityUid? entityToPlaceInHands = null;
@@ -76,6 +82,13 @@ namespace Content.Server.Storage.EntitySystems
             foreach (var proto in spawnEntities)
             {
                 entityToPlaceInHands = SpawnAtPosition(proto, coords); // Frontier: Spawn<SpawnAtPosition
+                // SCM-start
+                if (component.Uses == 1 && spawnEntities.Count == 1)
+                {
+                    EntityManager.System<FoodProcessChemistrySystem>().CarryFoodDelta(uid, entityToPlaceInHands.Value);
+                    EntityManager.System<SCMFoodFreshnessSystem>().CarryFreshness(uid, entityToPlaceInHands.Value);
+                }
+                // SCM-end
                 _adminLogger.Add(LogType.EntitySpawn, LogImpact.Low, $"{ToPrettyString(args.User)} used {ToPrettyString(uid)} which spawned {ToPrettyString(entityToPlaceInHands.Value)}");
             }
 

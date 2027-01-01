@@ -1,3 +1,5 @@
+using Content.Server.Nutrition.Components; // SCM
+using Content.Server.Nutrition.EntitySystems; // SCM
 using Content.Server.Construction.Components;
 using Content.Server.Containers;
 using Content.Shared.Construction;
@@ -321,6 +323,16 @@ namespace Content.Server.Construction
             // Optional resolves.
             Resolve(uid, ref containerManager, false);
 
+            // SCM-start: last real food preflight, before creating the replacement.
+            if (HasComp<FoodComponent>(uid) && !_freshness.CanUseIngredient(uid))
+                return null;
+            if (containerManager != null && _container.TryGetContainer(uid, MealIngredientSlot, out var paidContainer, containerManager)
+                && paidContainer is ContainerSlot paidSlot && paidSlot.ContainedEntity is { } paidFood &&
+                (!_freshness.CanUseIngredient(paidFood) ||
+                 !EntityManager.System<FoodProcessChemistrySystem>().HasIngredientSolutions(uid, paidFood)))
+                return null;
+            // SCM-end
+
             // We create the new entity.
             var newUid = EntityManager.CreateEntityUninitialized(newEntity, transform.Coordinates);
 
@@ -417,6 +429,25 @@ namespace Content.Server.Construction
             }
 
             EntityManager.InitializeAndStartEntity(newUid);
+
+            // SCM-start: the old food and paid ingredient still exist for real chemistry transfer.
+            var thermalFood = HasComp<FoodComponent>(uid) && HasComp<FoodComponent>(newUid) &&
+                previousNode != null && GetCurrentGraph(uid, construction) is { } foodGraph &&
+                foodGraph.Nodes.TryGetValue(previousNode, out var previous) && previous.GetEdge(construction.Node) is { } foodEdge &&
+                foodEdge.Steps.Any(step => step is TemperatureConstructionGraphStep temperature && temperature.MinTemperature.HasValue);
+            EntityUid? ingredient = null;
+            if (containerManager != null && _container.TryGetContainer(uid, MealIngredientSlot, out var mealSlot, containerManager)
+                && mealSlot is ContainerSlot slot)
+                ingredient = slot.ContainedEntity;
+            var carried = EntityManager.System<FoodProcessChemistrySystem>().CarryFoodDelta(uid,newUid,thermalFood,ingredient);
+            if (ingredient is { } paid)
+            {
+                if (carried) _freshness.StartPreparedFood(newUid);
+                QueueDel(paid);
+            }
+            else if (HasComp<FoodComponent>(uid) && HasComp<FoodComponent>(newUid))
+                _freshness.CarryFreshness(uid,newUid);
+            // SCM-end
 
             QueueDel(uid);
 

@@ -762,6 +762,8 @@
     - NFBioGenSeedsStatic # Frontier
     - NFBioGenSeedsMedicalStatic # Frontier
     - NFBioGenSoil # Frontier
+    dynamicPacks: # SCM
+    - SCMBioThermalCultivationRecipes # SCM
   - type: EmagLatheRecipes # Frontier
     emagStaticPacks: # Frontier
     - HostileCubesStatic # Frontier

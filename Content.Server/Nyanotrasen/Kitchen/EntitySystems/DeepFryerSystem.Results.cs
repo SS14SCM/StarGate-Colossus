@@ -192,5 +192,6 @@ public sealed partial class DeepFryerSystem
             component.Solution.SplitSolution(solutionQuantity));
         _solutionContainerSystem.AddSolution(foodContainer.Value, extraSolution);
         _solutionContainerSystem.UpdateChemicals(foodContainer.Value);
+        _freshness.StartPreparedFood(item); // SCM
     }
 }

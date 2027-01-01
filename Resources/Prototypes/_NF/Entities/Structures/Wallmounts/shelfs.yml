@@ -9,6 +9,10 @@
   - type: ExplosionResistance
     damageCoefficient: 0.50
   - type: AntiRottingContainer
+  # SCM-start
+  - type: SCMFoodColdStorage
+    containerId: storagebase
+  # SCM-end
   - type: Sprite
     sprite: _NF/Structures/Storage/Shelfs/Departments/Service/wall_fridge.rsi
     layers:

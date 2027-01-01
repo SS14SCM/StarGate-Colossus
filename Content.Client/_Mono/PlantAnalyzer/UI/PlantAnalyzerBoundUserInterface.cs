@@ -21,7 +21,11 @@ public sealed class PlantAnalyzerBoundUserInterface : BoundUserInterface
             Title = Loc.GetString("plant-analyzer-interface-title"),
         };
         _window.OnClose += Close;
-        _window.OpenCenteredLeft();
+        _window.OnGeneAction += message => SendMessage(message); // SCM
+        _window.OnSelectorOpen += message => SendMessage(message); // SCM
+        _window.OpenForScan(); // SCM: fit before native opening placement.
+        if (State is PlantAnalyzerScannedSeedPlantInformation scan)
+            _window.Populate(scan); // SCM
     }
 
     // SCM: scan results arrive as a UI state, which the engine only applies when it changed.

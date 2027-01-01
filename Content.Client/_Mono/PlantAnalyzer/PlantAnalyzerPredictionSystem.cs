@@ -2,13 +2,11 @@ using Content.Client.Botany.Components;
 using Content.Shared._Mono.PlantAnalyzer;
 using Content.Shared.DoAfter;
 using Content.Shared.Interaction;
-using Robust.Shared.Audio.Systems;
 
 namespace Content.Client._Mono.PlantAnalyzer;
 
 public sealed partial class PlantAnalyzerPredictionSystem : EntitySystem
 {
-    [Dependency] private SharedAudioSystem _audio = default!;
     [Dependency] private SharedDoAfterSystem _doAfter = default!;
 
     public override void Initialize()
@@ -36,9 +34,6 @@ public sealed partial class PlantAnalyzerPredictionSystem : EntitySystem
     private void OnDoAfter(Entity<PlantAnalyzerComponent> ent, ref PlantAnalyzerDoAfterEvent args)
     {
         ent.Comp.DoAfter = null;
-        if (args.Handled || args.Cancelled)
-            return;
-
-        _audio.PlayPredicted(ent.Comp.ScanningEndSound, ent, args.User);
+        // SCM: successful scans play their sound authoritatively on the server.
     }
 }

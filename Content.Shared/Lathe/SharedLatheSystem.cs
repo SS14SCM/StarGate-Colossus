@@ -1,5 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
+using Content.Shared.Chemistry.Components; // SCM
 using Content.Shared.Chemistry.EntitySystems;
 using Content.Shared.Chemistry.Reagent;
 using Content.Shared.Emag.Systems;
@@ -45,8 +46,29 @@ public abstract partial class SharedLatheSystem : EntitySystem
         SubscribeLocalEvent<LatheComponent, ExaminedEvent>(OnExamined);
         SubscribeLocalEvent<PrototypesReloadedEventArgs>(OnPrototypesReloaded);
 
+        SubscribeLocalEvent<LatheComponent, SolutionTransferAttemptEvent>(OnThermogelPour); // SCM
+        SubscribeLocalEvent<LatheComponent, SolutionRefillAttemptEvent>(OnThermogelRefill); // SCM
         BuildInverseRecipeDictionary();
     }
+
+    // SCM-start: use the target's existing shared refill guard, before a tool splits the source.
+    protected virtual bool CanAcceptThermogel(Entity<LatheComponent> ent) => ent.Comp.ThermogelCompatible;
+
+    private void OnThermogelPour(Entity<LatheComponent> ent, ref SolutionTransferAttemptEvent args)
+    {
+        if (args.CancelReason == null && args.To == ent.Owner && !CanAcceptThermogel(ent) &&
+            TryComp<RefillableSolutionComponent>(ent, out var fill) && fill.Solution == "lube" &&
+            args.SourceSolution is { } source && source.GetTotalPrototypeQuantity("SCMBotanicalThermogel") > 0)
+            args.Cancel(Loc.GetString("scm-lathe-thermogel-incompatible"));
+    }
+
+    private void OnThermogelRefill(Entity<LatheComponent> ent, ref SolutionRefillAttemptEvent args)
+    {
+        if (args.SolutionId == "lube" && args.Source.GetTotalPrototypeQuantity("SCMBotanicalThermogel") > 0 &&
+            !CanAcceptThermogel(ent))
+            args.Cancelled = true;
+    }
+    // SCM-end
 
     /// <summary>
     /// Add every recipe in the list of recipe packs to a single hashset.

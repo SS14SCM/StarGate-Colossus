@@ -1591,6 +1591,7 @@
   id: RecipePopcorn
   name: popcorn recipe
   result: FoodSnackPopcorn
+  preserveProduceSolution: true # SCM
   time: 20
   group: Savory
   solids:

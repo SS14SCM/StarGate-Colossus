@@ -1,4 +1,8 @@
 using Content.Server.Botany.Components;
+using Content.Server._SCM.Botany; // SCM
+using Content.Server._SCM.Stacks; // SCM
+using Content.Shared._SCM.Botany.Selection.Effects; // SCM
+using Content.Shared.Stacks; // SCM
 using Content.Server.Construction;
 using Content.Server.Popups;
 using Content.Server.Power.EntitySystems;
@@ -29,22 +33,40 @@ public sealed partial class SeedExtractorSystem : EntitySystem
         if (!this.IsPowered(uid, EntityManager))
             return;
 
+        if (!EntityManager.System<SCMFoodFreshnessSystem>().CanUseIngredient(args.Used)) // SCM
+            return; // SCM
         if (!TryComp(args.Used, out ProduceComponent? produce)) return;
-        if (!_botanySystem.TryGetSeed(produce, out var seed) || seed.Seedless || seed.PermanentlySeedless) // Frontier: add permanently seedless
+        if (!_botanySystem.TryGetSeed(produce, out var seed) || seed.Seedless || seed.PermanentlySeedless || seed.SelectedSeedless) // Frontier: add permanently seedless
         {
             _popupSystem.PopupCursor(Loc.GetString("seed-extractor-component-no-seeds", ("name", args.Used)),
                 args.User, PopupType.MediumCaution);
             return;
         }
 
+        // SCM-start
+        var rolled = (int) _random.NextFloat(seedExtractor.BaseMinSeeds, seedExtractor.BaseMaxSeeds + 1) * seedExtractor.SeedAmountMultiplier;
+        if (!SelectorSeedExtractionRules.TryNativeCount(rolled, out var amount))
+            return;
+        if (seed.GenomeProgress is { } progress &&
+            SelectorSeedExtractionRules.TryEvaluate(progress.Map, progress.Map.RoundSeed,
+                progress.Map.SpeciesId, progress.Owned, amount, false, out var result))
+        {
+            if (result.PreventExtraction)
+                return;
+            amount = result.Count;
+        }
+
+        var coords = Transform(uid).Coordinates;
+        var sourceWasStack = TryComp<StackComponent>(args.Used, out var stack) && stack.Count > 1;
+        var unit = EntityManager.System<UnitStackSystem>().TakeOne(args.Used, coords);
+        if (sourceWasStack && unit == args.Used ||
+            !EntityManager.System<SCMFoodFreshnessSystem>().CanUseIngredient(unit))
+            return;
         _popupSystem.PopupCursor(Loc.GetString("seed-extractor-component-interact-message", ("name", args.Used)),
             args.User, PopupType.Medium);
-
-        QueueDel(args.Used);
+        QueueDel(unit);
         args.Handled = true;
-
-        var amount = (int) _random.NextFloat(seedExtractor.BaseMinSeeds, seedExtractor.BaseMaxSeeds + 1) * seedExtractor.SeedAmountMultiplier;
-        var coords = Transform(uid).Coordinates;
+        // SCM-end
 
         var packetSeed = seed;
         if (amount > 1)

@@ -1,0 +1,25 @@
+# SCM: local normal prices 10,000 / 13,500; approximately the same relative discounts as Lagoon.
+# Optional funding alternatives. All normal prerequisites and recipe unlocks
+# are unchanged; these projects never credit points to the research balance.
+- type: botanicalResearchProject
+  id: SCMHydroponicsSpecimens
+  technology: Hydroponics
+  species:
+  - blueTomato
+  - mimana
+  - chilly
+  - pyrotton
+  samplesRequired: 2
+  reducedCost: 6500
+
+- type: botanicalResearchProject
+  id: SCMIndustrialMedicineSpecimens
+  technology: IndustrialMedicine
+  species:
+  - ambrosiaDeus
+  - bloodTomato
+  - spacemansTrumpet
+  - SCMHyperzineCoffeePlants
+  - SCMPoisonDeathNettlePlants
+  samplesRequired: 3
+  reducedCost: 9000

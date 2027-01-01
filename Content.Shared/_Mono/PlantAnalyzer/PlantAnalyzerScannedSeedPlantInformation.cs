@@ -12,6 +12,32 @@ namespace Content.Shared._Mono.PlantAnalyzer;
 public sealed class PlantAnalyzerScannedSeedPlantInformation : BoundUserInterfaceState
 {
     public NetEntity? TargetEntity;
+    // SCM-start: operational phenotype and transferable raw genes are deliberately distinct.
+    public uint GeneRevision;
+    public Dictionary<PlantGene, float> Genes = new();
+    public AnalyzerGeneSample[] Bank = [];
+    public PlantGene[] ExtractedGenes = [];
+    public bool IsStale;
+    public bool CanEdit;
+    public bool CanOpenSelector;
+    public bool IsSeed;
+    public bool IsProduce;
+    public bool HasPlantData;
+    public bool IsDormant;
+    public bool GasExchangeBlocked;
+    public PlantExperimentReading[] Experiments = [];
+    public AnalyzerWarningReading[] WarningReadings = [];
+
+    public PlantAnalyzerScannedSeedPlantInformation ReadOnlyCopy(uint revision)
+    {
+        var copy = (PlantAnalyzerScannedSeedPlantInformation) MemberwiseClone();
+        copy.GeneRevision = revision;
+        copy.IsStale = true;
+        copy.CanEdit = false;
+        copy.CanOpenSelector = false;
+        return copy;
+    }
+    // SCM-end
     public bool IsTray;
     public string? SeedName;
     public string? ProductPrototype;
@@ -66,6 +92,22 @@ public sealed class PlantAnalyzerScannedSeedPlantInformation : BoundUserInterfac
     public override bool Equals(object? obj)
     {
         return obj is PlantAnalyzerScannedSeedPlantInformation o
+               // SCM-start
+               && GeneRevision == o.GeneRevision
+               && IsStale == o.IsStale
+               && CanEdit == o.CanEdit
+               && CanOpenSelector == o.CanOpenSelector
+               && IsSeed == o.IsSeed
+               && IsProduce == o.IsProduce
+               && HasPlantData == o.HasPlantData
+               && IsDormant == o.IsDormant
+               && GasExchangeBlocked == o.GasExchangeBlocked
+               && BotanyUiEquality.SameItems(Experiments, o.Experiments)
+               && BotanyUiEquality.SameItems(WarningReadings, o.WarningReadings)
+               && BotanyUiEquality.SameItems(Genes, o.Genes)
+               && BotanyUiEquality.SameItems(Bank, o.Bank)
+               && BotanyUiEquality.SameItems(ExtractedGenes, o.ExtractedGenes)
+               // SCM-end
                && TargetEntity == o.TargetEntity
                && IsTray == o.IsTray
                && SeedName == o.SeedName

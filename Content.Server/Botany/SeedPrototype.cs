@@ -1,4 +1,9 @@
 using Content.Server.Botany.Components;
+using Content.Server._SCM.Botany; // SCM
+using Content.Shared._SCM.Botany.Selection.Effects; // SCM
+using Content.Shared._SCM.Botany.Selection.Map; // SCM
+using Content.Shared.FixedPoint; // SCM
+using System.Linq; // SCM
 using Content.Server.Botany.Systems;
 using Content.Server._Mono.Botany.PlantAnalyzer;
 using Content.Shared.Atmos;
@@ -14,6 +19,10 @@ namespace Content.Server.Botany;
 public sealed partial class SeedPrototype : SeedData, IPrototype
 {
     [IdDataField] public string ID { get; private set; } = default!;
+    // SCM-start
+    [DataField] public Dictionary<string, SeedChemQuantity> VariantOptions = new();
+    [DataField] public List<string> VariantReplaces = new();
+    // SCM-end
 }
 
 public enum HarvestType : byte
@@ -59,28 +68,86 @@ public partial struct SeedChemQuantity
     /// <summary>
     /// Minimum amount of chemical that is added to produce, regardless of the potency
     /// </summary>
-    [DataField("Min")] public int Min;
+    [DataField("Min")] public FixedPoint2 Min; // SCM
 
     /// <summary>
     /// Maximum amount of chemical that can be produced after taking plant potency into account.
     /// </summary>
-    [DataField("Max")] public int Max;
+    [DataField("Max")] public FixedPoint2 Max; // SCM
 
     /// <summary>
     /// When chemicals are added to produce, the potency of the seed is divided with this value. Final chemical amount is the result plus the `Min` value.
     /// Example: PotencyDivisor of 20 with seed potency of 55 results in 2.75, 55/20 = 2.75. If minimum is 1 then final result will be 3.75 of that chemical, 55/20+1 = 3.75.
     /// </summary>
-    [DataField("PotencyDivisor")] public int PotencyDivisor;
+    [DataField("PotencyDivisor")] public float PotencyDivisor; // SCM
 
     /// <summary>
     /// Inherent chemical is one that is NOT result of mutation or crossbreeding. These chemicals are removed if species mutation is executed.
     /// </summary>
     [DataField("Inherent")] public bool Inherent = true;
+
+    // SCM-start
+    // Keep an original quantity baseline in the genotype so repeated mutation, cloning and
+    // crossbreeding cannot restart the allowed increase budget.
+    [DataField] public bool MutationBaselineSet;
+    [DataField] public FixedPoint2 MutationBaselineMin;
+    [DataField] public FixedPoint2 MutationBaselineMax;
+    [DataField] public float MutationBaselineDivisor;
+    [DataField] public bool SpeciesOnly;
+    [DataField] public SynthesisTerm[]? SynthesisTerms;
+    [DataField] public float SynthesisReferenceDivisor;
+
+    public readonly GenomeRecipeQuantity ToGenomeQuantity() => new()
+    {
+        Min = Min, Max = Max, PotencyDivisor = PotencyDivisor, Inherent = Inherent,
+        SpeciesOnly = SpeciesOnly, SynthesisReferenceDivisor = SynthesisReferenceDivisor,
+        SynthesisTerms = SynthesisTerms?.ToArray(),
+    };
+
+    public static SeedChemQuantity FromGenomeQuantity(GenomeRecipeQuantity q) => new()
+    {
+        Min = q.Min, Max = q.Max, PotencyDivisor = q.PotencyDivisor,
+        Inherent = q.Inherent, SpeciesOnly = q.SpeciesOnly,
+        SynthesisReferenceDivisor = q.SynthesisReferenceDivisor,
+        SynthesisTerms = q.SynthesisTerms?.ToArray(),
+    };
+
+    public readonly bool TryAmount(float potency, out FixedPoint2 amount) =>
+        ToGenomeQuantity().TryGetAmount(potency, out amount);
+
+    internal readonly SeedChemQuantity Copy()
+    {
+        var copy = this;
+        copy.SynthesisTerms = SynthesisTerms?.ToArray();
+        return copy;
+    }
+
+    public readonly bool SameRecipe(SeedChemQuantity other) =>
+        Min == other.Min && Max == other.Max && PotencyDivisor == other.PotencyDivisor &&
+        Inherent == other.Inherent && SpeciesOnly == other.SpeciesOnly &&
+        SynthesisReferenceDivisor == other.SynthesisReferenceDivisor &&
+        ((SynthesisTerms == null && other.SynthesisTerms == null) ||
+            SynthesisTerms != null && other.SynthesisTerms != null && SynthesisTerms.SequenceEqual(other.SynthesisTerms));
+
+    internal readonly bool HasSameMutationBaseline(SeedChemQuantity other)
+    {
+        if (Inherent != other.Inherent || SpeciesOnly != other.SpeciesOnly)
+            return false;
+        if (!MutationBaselineSet && !other.MutationBaselineSet)
+            return true;
+        return (MutationBaselineSet ? MutationBaselineMin : Min) ==
+               (other.MutationBaselineSet ? other.MutationBaselineMin : other.Min) &&
+               (MutationBaselineSet ? MutationBaselineMax : Max) ==
+               (other.MutationBaselineSet ? other.MutationBaselineMax : other.Max) &&
+               (MutationBaselineSet ? MutationBaselineDivisor : PotencyDivisor) ==
+               (other.MutationBaselineSet ? other.MutationBaselineDivisor : other.PotencyDivisor);
+    }
+    // SCM-end
 }
 
 // TODO reduce the number of friends to a reasonable level. Requires ECS-ing things like plant holder component.
 [Virtual, DataDefinition]
-[Access(typeof(BotanySystem), typeof(PlantHolderSystem), typeof(SeedExtractorSystem), typeof(PlantHolderComponent), typeof(EntityEffect), typeof(MutationSystem), typeof(PlantAnalyzerSystem))]
+[Access(typeof(BotanySystem), typeof(PlantHolderSystem), typeof(SeedExtractorSystem), typeof(PlantHolderComponent), typeof(EntityEffect), typeof(MutationSystem), typeof(PlantAnalyzerSystem), typeof(LocalPlantSelectorSystem), typeof(BotanySpeciesVariantSystem), typeof(SCMHarvestLimitSystem))] // SCM
 public partial class SeedData
 {
     #region Tracking
@@ -174,6 +241,132 @@ public partial class SeedData
     [DataField] public float Endurance = 100f;
 
     [DataField] public int Yield;
+    // SCM-start
+    [DataField] public string? SpeciesPrototypeId;
+    public string? SpeciesId => this is SeedPrototype prototype ? prototype.ID : SpeciesPrototypeId;
+
+    [DataField] public string? SpeciesVariant;
+
+    // Round-scoped learned nodes are neither base genes nor serialized plant data.
+    public GenomeLineageProgress? GenomeProgress { get; private set; }
+    public bool SynthesisLocked => Chemicals.Values.Any(q => q.SynthesisTerms != null);
+    public bool BlocksExistingChemicalMutation => GenomeProgress is { } p &&
+        SelectorChemicalStabilityRules.BlocksExistingQuantityChange(p.Map, p.Map.RoundSeed, p.Map.SpeciesId, p.Owned);
+    public bool SelectedDormancy => GenomeProgress?.HasProperty("sleep") == true;
+    public bool SelectedSelfHarvest => GenomeProgress?.HasProperty("selfharvest") == true;
+    public bool SelectedRipeness => GenomeProgress?.HasProperty("ripe") == true;
+    public bool SelectedSlowAging => GenomeProgress?.HasProperty("slowaging") == true;
+    public bool SelectedSeedless => GenomeProgress?.HasProperty("seedless") == true;
+
+    private (int Yield, float Potency, float Maturation, float Production, float Lifespan,
+        float Endurance, float Water, float Nutrient, float Toxin, float Heat, float HeatRange,
+        HarvestType Harvest, bool Seedless, GenomeLineageProgress? Progress) RawStats =>
+        (Yield, Potency, Maturation, Production, Lifespan, Endurance, WaterConsumption,
+            NutrientConsumption, ToxinsTolerance, IdealHeat, HeatTolerance, HarvestRepeat,
+            Seedless || PermanentlySeedless, GenomeProgress);
+
+    private (int Yield, float Potency, float Maturation, float Production, float Lifespan,
+        float Endurance, float Water, float Nutrient, float Toxin, float Heat, float HeatRange,
+        HarvestType Harvest, bool Seedless, GenomeLineageProgress? Progress) _lastStats;
+    private GamePlantStats? _projected;
+
+    public GameGenomeBaseline CaptureGenomeBaseline(bool includeRecipe = true, decimal? freshness = null)
+    {
+        var stats = new GamePlantStats(Yield, (decimal) Potency, (decimal) Maturation,
+            (decimal) Production, (decimal) Lifespan, (decimal) Endurance,
+            (decimal) WaterConsumption, (decimal) NutrientConsumption, (decimal) ToxinsTolerance,
+            (GenomeHarvestMode) HarvestRepeat, Seedless || PermanentlySeedless, freshness,
+            RecoveryMultiplier: 1m,
+            TemperatureRangeK: SelectorEnvironmentRules.ReadNativeTemperatureRange(
+                MathF.Max(0, IdealHeat - HeatTolerance), IdealHeat + HeatTolerance));
+        var recipe = includeRecipe ? Chemicals.OrderBy(pair => pair.Key, StringComparer.Ordinal)
+            .Select(pair => new RecipeEntry(pair.Key, pair.Value.ToGenomeQuantity(),
+                pair.Key is "Nutriment" or "Vitamin" or "Protein")).ToArray() : null;
+        return new GameGenomeBaseline(SpeciesId ?? string.Empty, DisplayName, stats, recipe);
+    }
+
+    private GamePlantStats? ProjectedStats()
+    {
+        if (GenomeProgress is not { } progress || progress.Owned.Count <= 1)
+            return null;
+        var raw = RawStats;
+        if (_projected != null && _lastStats == raw)
+            return _projected;
+        try
+        {
+            var forecast = GameGenomeAdapter.Forecast(CaptureGenomeBaseline(false), progress.Map, progress.Learned);
+            if (forecast.IgnoredStaleSelection || forecast.Projected.Yield > int.MaxValue)
+                return null;
+            _lastStats = raw;
+            return _projected = forecast.Projected;
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or OverflowException)
+        {
+            // Invalid native/admin values never grant a derived bonus.
+            return null;
+        }
+    }
+
+    public int EffectiveYield => ProjectedStats() is { } p ? (int) p.Yield : Yield;
+    public float EffectiveEndurance => Endurance;
+    public float EffectiveLifespan => ProjectedStats() is { } p ? (float) p.Lifespan : Lifespan;
+    public float EffectiveMaturation => ProjectedStats() is { } p ? (float) p.Maturation : Maturation;
+    public float EffectiveProduction => ProjectedStats() is { } p ? (float) p.Production : Production;
+    public float EffectiveFirstHarvestDelay => EffectiveProduction;
+    public float EffectivePotency => ProjectedStats() is { } p ? (float) p.Potency : Potency;
+    public float EffectiveWaterConsumption => (float?) ProjectedStats()?.WaterConsumption ?? WaterConsumption;
+    public float EffectiveNutrientConsumption => (float?) ProjectedStats()?.NutrientConsumption ?? NutrientConsumption;
+    public float EffectiveToxinsTolerance => (float?) ProjectedStats()?.ToxinsTolerance ?? ToxinsTolerance;
+    public float EffectiveRecovery => (float?) ProjectedStats()?.RecoveryMultiplier ?? 1f;
+    public HarvestType EffectiveHarvestRepeat => ProjectedStats()?.HarvestMode is { } mode
+        ? (HarvestType) mode : HarvestRepeat;
+    public (float Min, float Max) EffectiveHeatRange
+    {
+        get
+        {
+            var min = MathF.Max(0, IdealHeat - HeatTolerance);
+            var max = IdealHeat + HeatTolerance;
+            var bonus = (float?) ProjectedStats()?.TemperatureRangeK - (max - min);
+            return SelectorEnvironmentRules.ExpandTemperatureRange(min, max, bonus);
+        }
+    }
+
+    public void SetGenomeProgress(GenomeLineageProgress? progress)
+    {
+        if (progress != null && !string.Equals(SpeciesId, progress.Map.SpeciesId, StringComparison.Ordinal))
+            throw new ArgumentException("Selection belongs to another species.", nameof(progress));
+        GenomeProgress = progress;
+        _projected = null;
+    }
+
+    public bool TryApplySynthesis(SelectiveSynthesisCurve curve)
+    {
+        if (Immutable || SynthesisLocked || !Chemicals.ContainsKey(curve.Selected))
+            return false;
+        var quantity = SeedChemQuantity.FromGenomeQuantity(curve.ToQuantity());
+        Chemicals = new Dictionary<string, SeedChemQuantity>(StringComparer.Ordinal) { [curve.Selected] = quantity };
+        return true;
+    }
+
+    public void ClearGenomeProgress(SeedPrototype? template)
+    {
+        SetGenomeProgress(null);
+        if (!SynthesisLocked)
+            return;
+        // A synthesized recipe has no original reagent identities. A saved or old-round
+        // seed cannot carry selection: restore only its species template/actual variant.
+        Chemicals = template?.Chemicals.ToDictionary(pair => pair.Key, pair => pair.Value.Copy())
+            ?? new Dictionary<string, SeedChemQuantity>();
+        if (template != null && SpeciesVariant is { } variant && template.VariantOptions.TryGetValue(variant, out var quantity))
+        {
+            foreach (var id in template.VariantOptions.Keys.Concat(template.VariantReplaces))
+                Chemicals.Remove(id);
+            quantity.SpeciesOnly = true;
+            quantity.Inherent = true;
+            Chemicals[variant] = quantity.Copy();
+        }
+    }
+    // SCM-end
     [DataField] public float Lifespan;
     [DataField] public float Maturation;
     [DataField] public float Production;
@@ -273,13 +466,14 @@ public partial class SeedData
         {
             Name = Name,
             Noun = Noun,
+            PacketName = PacketName, // SCM
             DisplayName = DisplayName,
             Mysterious = Mysterious,
 
             PacketPrototype = PacketPrototype,
             ProductPrototypes = new List<EntProtoId>(ProductPrototypes),
             MutationPrototypes = new List<ProtoId<SeedPrototype>>(MutationPrototypes),
-            Chemicals = new Dictionary<string, SeedChemQuantity>(Chemicals),
+            Chemicals = Chemicals.ToDictionary(pair => pair.Key, pair => pair.Value.Copy()), // SCM
             ConsumeGasses = new Dictionary<Gas, float>(ConsumeGasses),
             ExudeGasses = new Dictionary<Gas, float>(ExudeGasses),
 
@@ -294,9 +488,12 @@ public partial class SeedData
             HighPressureTolerance = HighPressureTolerance,
             PestTolerance = PestTolerance,
             WeedTolerance = WeedTolerance,
+            WeedHighLevelThreshold = WeedHighLevelThreshold, // SCM
 
             Endurance = Endurance,
             Yield = Yield,
+            SpeciesPrototypeId = SpeciesId, // SCM
+            SpeciesVariant = SpeciesVariant, // SCM
             Lifespan = Lifespan,
             Maturation = Maturation,
             Production = Production,
@@ -315,7 +512,9 @@ public partial class SeedData
             PlantRsi = PlantRsi,
             PlantIconState = PlantIconState,
             CanScream = CanScream,
+            ScreamSound = ScreamSound, // SCM
             TurnIntoKudzu = TurnIntoKudzu,
+            KudzuPrototype = KudzuPrototype, // SCM
             SplatPrototype = SplatPrototype,
             Mutations = new List<RandomPlantMutation>(),
 
@@ -324,6 +523,7 @@ public partial class SeedData
         };
 
         newSeed.Mutations.AddRange(Mutations);
+        newSeed.SetGenomeProgress(GenomeProgress); // SCM
         return newSeed;
     }
 
@@ -331,79 +531,79 @@ public partial class SeedData
     /// <summary>
     /// Handles copying most species defining data from 'other' to this seed while keeping the accumulated mutations intact.
     /// </summary>
-    public SeedData SpeciesChange(SeedData other)
+    // SCM-start
+    public SeedData SpeciesChange(SeedData other, SeedData? sourceTemplate = null)
     {
-        var newSeed = new SeedData
+        // Fresh destination prototype owns its intrinsic stats/traits; only actual
+        // ordinary deviations from the source prototype may cross species.
+        var result = other.Clone();
+        result.SetGenomeProgress(null);
+        result.SpeciesVariant = null;
+        if (sourceTemplate == null)
+            return result;
+
+        if (Endurance != sourceTemplate.Endurance) result.Endurance = Endurance;
+        if (Yield != sourceTemplate.Yield) result.Yield = Yield;
+        if (Lifespan != sourceTemplate.Lifespan) result.Lifespan = Lifespan;
+        if (Maturation != sourceTemplate.Maturation) result.Maturation = Maturation;
+        if (Production != sourceTemplate.Production) result.Production = Production;
+        if (Potency != sourceTemplate.Potency) result.Potency = Potency;
+        if (NutrientConsumption != sourceTemplate.NutrientConsumption) result.NutrientConsumption = NutrientConsumption;
+        if (WaterConsumption != sourceTemplate.WaterConsumption) result.WaterConsumption = WaterConsumption;
+        if (IdealHeat != sourceTemplate.IdealHeat) result.IdealHeat = IdealHeat;
+        if (HeatTolerance != sourceTemplate.HeatTolerance) result.HeatTolerance = HeatTolerance;
+        if (IdealLight != sourceTemplate.IdealLight) result.IdealLight = IdealLight;
+        if (LightTolerance != sourceTemplate.LightTolerance) result.LightTolerance = LightTolerance;
+        if (ToxinsTolerance != sourceTemplate.ToxinsTolerance) result.ToxinsTolerance = ToxinsTolerance;
+        if (LowPressureTolerance != sourceTemplate.LowPressureTolerance) result.LowPressureTolerance = LowPressureTolerance;
+        if (HighPressureTolerance != sourceTemplate.HighPressureTolerance) result.HighPressureTolerance = HighPressureTolerance;
+        if (PestTolerance != sourceTemplate.PestTolerance) result.PestTolerance = PestTolerance;
+        if (WeedTolerance != sourceTemplate.WeedTolerance) result.WeedTolerance = WeedTolerance;
+        if (HarvestRepeat != sourceTemplate.HarvestRepeat) result.HarvestRepeat = HarvestRepeat;
+        if (Seedless != sourceTemplate.Seedless) result.Seedless = Seedless;
+        if (Viable != sourceTemplate.Viable) result.Viable = Viable;
+        if (Ligneous != sourceTemplate.Ligneous) result.Ligneous = Ligneous;
+        if (TurnIntoKudzu != sourceTemplate.TurnIntoKudzu) result.TurnIntoKudzu = TurnIntoKudzu;
+        if (CanScream != sourceTemplate.CanScream) result.CanScream = CanScream;
+
+        // Preserve actual local native safety restrictions, not a way around them.
+        result.PreventClipping |= PreventClipping;
+        result.PreventSwabbing |= PreventSwabbing;
+        result.PermanentlySeedless |= PermanentlySeedless;
+
+        foreach (var mutation in Mutations)
+            if (!sourceTemplate.Mutations.Any(m => m.Name == mutation.Name) &&
+                !result.Mutations.Any(m => m.Name == mutation.Name))
+                result.Mutations.Add(mutation);
+
+        OverlayGas(ConsumeGasses, sourceTemplate.ConsumeGasses, result.ConsumeGasses);
+        OverlayGas(ExudeGasses, sourceTemplate.ExudeGasses, result.ExudeGasses);
+        if (!SynthesisLocked)
         {
-            Name = other.Name,
-            Noun = other.Noun,
-            DisplayName = other.DisplayName,
-            Mysterious = other.Mysterious,
-
-            PacketPrototype = other.PacketPrototype,
-            ProductPrototypes = new List<EntProtoId>(other.ProductPrototypes),
-            MutationPrototypes = new List<ProtoId<SeedPrototype>>(other.MutationPrototypes),
-
-            Chemicals = new Dictionary<string, SeedChemQuantity>(Chemicals),
-            ConsumeGasses = new Dictionary<Gas, float>(ConsumeGasses),
-            ExudeGasses = new Dictionary<Gas, float>(ExudeGasses),
-
-            NutrientConsumption = NutrientConsumption,
-            WaterConsumption = WaterConsumption,
-            IdealHeat = IdealHeat,
-            HeatTolerance = HeatTolerance,
-            IdealLight = IdealLight,
-            LightTolerance = LightTolerance,
-            ToxinsTolerance = ToxinsTolerance,
-            LowPressureTolerance = LowPressureTolerance,
-            HighPressureTolerance = HighPressureTolerance,
-            PestTolerance = PestTolerance,
-            WeedTolerance = WeedTolerance,
-
-            Endurance = Endurance,
-            Yield = Yield,
-            Lifespan = Lifespan,
-            Maturation = Maturation,
-            Production = Production,
-            GrowthStages = other.GrowthStages,
-            HarvestRepeat = HarvestRepeat,
-            Potency = Potency,
-
-            Mutations = Mutations,
-
-            Seedless = Seedless,
-            Viable = Viable,
-            Ligneous = Ligneous,
-
-            PreventSwabbing = PreventSwabbing, // Frontier
-            PreventClipping = PreventClipping, // Frontier
-            PermanentlySeedless = PermanentlySeedless, // Frontier
-
-            PlantRsi = other.PlantRsi,
-            PlantIconState = other.PlantIconState,
-            CanScream = CanScream,
-            TurnIntoKudzu = TurnIntoKudzu,
-            SplatPrototype = other.SplatPrototype,
-
-            // Newly cloned seed is unique. No need to unnecessarily clone if repeatedly modified.
-            Unique = true,
-        };
-
-        // Adding the new chemicals from the new species.
-        foreach (var otherChem in other.Chemicals)
-        {
-            newSeed.Chemicals.TryAdd(otherChem.Key, otherChem.Value);
-        }
-
-        // Removing the inherent chemicals from the old species. Leaving mutated/crossbread ones intact.
-        foreach (var originalChem in newSeed.Chemicals)
-        {
-            if (!other.Chemicals.ContainsKey(originalChem.Key) && originalChem.Value.Inherent)
+            foreach (var (id, quantity) in Chemicals)
             {
-                newSeed.Chemicals.Remove(originalChem.Key);
+                if (quantity.SpeciesOnly || quantity.SynthesisTerms != null)
+                    continue;
+                var inDestination = result.Chemicals.TryGetValue(id, out var destination);
+                if (inDestination && destination.SpeciesOnly)
+                    continue;
+                if (!quantity.Inherent || inDestination &&
+                    sourceTemplate.Chemicals.TryGetValue(id, out var baseline) &&
+                    !baseline.SpeciesOnly && !quantity.SameRecipe(baseline))
+                    result.Chemicals[id] = quantity.Copy();
             }
         }
+        return result;
 
-        return newSeed;
+        static void OverlayGas(Dictionary<Gas, float> actual, Dictionary<Gas, float> baseline, Dictionary<Gas, float> target)
+        {
+            foreach (var (gas, amount) in actual)
+                if (!baseline.TryGetValue(gas, out var original) || original != amount)
+                    target[gas] = amount;
+            foreach (var gas in baseline.Keys)
+                if (!actual.ContainsKey(gas))
+                    target.Remove(gas);
+        }
     }
+    // SCM-end
 }

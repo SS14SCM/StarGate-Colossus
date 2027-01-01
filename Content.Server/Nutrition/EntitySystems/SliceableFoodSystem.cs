@@ -1,3 +1,4 @@
+using Content.Server._SCM.Botany; // SCM
 using Content.Server.DoAfter;
 using Content.Server.Nutrition.Components;
 using Content.Shared.Chemistry.EntitySystems;
@@ -24,6 +25,7 @@ public sealed partial class SliceableFoodSystem : EntitySystem
     [Dependency] private SharedAudioSystem _audio = default!;
     [Dependency] private TransformSystem _transform = default!;
     [Dependency] private DoAfterSystem _doAfter = default!;
+    [Dependency] private SCMFoodFreshnessSystem _freshness = default!; // SCM
     [Dependency] private IRobustRandom _random = default!;
     [Dependency] private SharedContainerSystem _container = default!;
     [Dependency] private SharedPhysicsSystem _physics = default!;
@@ -38,7 +40,7 @@ public sealed partial class SliceableFoodSystem : EntitySystem
 
     private void OnInteractUsing(Entity<SliceableFoodComponent> entity, ref InteractUsingEvent args)
     {
-        if (args.Handled)
+        if (args.Handled || !_freshness.CanUseIngredient(entity.Owner)) // SCM
             return;
 
         var doAfterArgs = new DoAfterArgs(EntityManager,
@@ -73,7 +75,7 @@ public sealed partial class SliceableFoodSystem : EntitySystem
         TransformComponent? transform = null)
     {
         if (!Resolve(uid, ref component, ref food, ref transform) ||
-            string.IsNullOrEmpty(component.Slice))
+            string.IsNullOrEmpty(component.Slice) || !_freshness.CanUseIngredient(uid)) // SCM
             return false;
 
         if (!_solutionContainer.TryGetSolution(uid, food.Solution, out var soln, out var solution))
@@ -82,18 +84,30 @@ public sealed partial class SliceableFoodSystem : EntitySystem
         if (!TryComp<UtensilComponent>(usedItem, out var utensil) || (utensil.Types & UtensilType.Knife) == 0)
             return false;
 
-        var sliceVolume = solution.Volume / FixedPoint2.New(component.TotalCount);
+        // SCM-start
+        if (component.TotalCount == 0)
+            return false;
+
+        // Both actual food and unused space belong to the whole, not independently
+        // to every slice. Distribute even the last cent without rounding it away.
+        var volume = solution.Volume;
+        var capacity = solution.MaxVolume;
+        static FixedPoint2 Share(FixedPoint2 total, int index, int count) =>
+            FixedPoint2.FromCents(total.Value / count + (index < total.Value % count ? 1 : 0));
         for (int i = 0; i < component.TotalCount; i++)
         {
             var sliceUid = Slice(uid, user, component, transform);
+            if (!sliceUid.Valid)
+                return false;
 
             var lostSolution =
-                _solutionContainer.SplitSolution(soln.Value, sliceVolume);
+                _solutionContainer.SplitSolution(soln.Value, Share(volume, i, component.TotalCount));
 
             // Fill new slice
-            FillSlice(sliceUid, lostSolution);
+            FillSlice(sliceUid, lostSolution, Share(capacity, i, component.TotalCount));
         }
 
+        // SCM-end
         _audio.PlayPvs(component.Sound, transform.Coordinates, AudioParams.Default.WithVolume(-2));
         var ev = new SliceFoodEvent();
         RaiseLocalEvent(uid, ref ev);
@@ -111,7 +125,7 @@ public sealed partial class SliceableFoodSystem : EntitySystem
         SliceableFoodComponent? comp = null,
         TransformComponent? transform = null)
     {
-        if (!Resolve(uid, ref comp, ref transform))
+        if (!Resolve(uid, ref comp, ref transform) || !_freshness.CanUseIngredient(uid)) // SCM
             return EntityUid.Invalid;
 
         var sliceUid = Spawn(comp.Slice, _transform.GetMapCoordinates(uid));
@@ -120,6 +134,7 @@ public sealed partial class SliceableFoodSystem : EntitySystem
         // this lets you do things like slice a pizza up inside of a hot food cart without making a food-everywhere mess
         _transform.DropNextTo(sliceUid, (uid, transform));
         _transform.SetLocalRotation(sliceUid, 0);
+        _freshness.StartSlicedFood(uid, sliceUid); // SCM
 
         if (!_container.IsEntityOrParentInContainer(sliceUid))
         {
@@ -162,7 +177,7 @@ public sealed partial class SliceableFoodSystem : EntitySystem
         QueueDel(uid);
     }
 
-    private void FillSlice(EntityUid sliceUid, Solution solution)
+    private void FillSlice(EntityUid sliceUid, Solution solution, FixedPoint2 inheritedCapacity) // SCM
     {
         // Replace all reagents on prototype not just copying poisons (example: slices of eaten pizza should have less nutrition)
         if (TryComp<FoodComponent>(sliceUid, out var sliceFoodComp) &&
@@ -170,8 +185,12 @@ public sealed partial class SliceableFoodSystem : EntitySystem
         {
             _solutionContainer.RemoveAllSolution(itsSoln.Value);
 
-            var lostSolutionPart = solution.SplitSolution(itsSolution.AvailableVolume);
-            _solutionContainer.TryAddSolution(itsSoln.Value, lostSolutionPart);
+            // SCM-start
+            itsSolution.MaxVolume = FixedPoint2.Max(solution.Volume, FixedPoint2.Min(itsSolution.MaxVolume, inheritedCapacity));
+            itsSolution.PreventFoodCrafting = true;
+            _solutionContainer.TryAddSolution(itsSoln.Value, solution);
+            _solutionContainer.UpdateChemicals(itsSoln.Value);
+            // SCM-end
         }
     }
 
