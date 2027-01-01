@@ -1,6 +1,5 @@
 // SCM
 using System.Linq;
-using Content.Server.Botany;
 using Content.Server.Botany.Components;
 using Content.Server._SCM.Botany;
 using Content.Shared._SCM.Research;
@@ -57,7 +56,6 @@ internal enum BotanicalSubmissionResult
 public sealed partial class BotanicalResearchExchangeSystem : EntitySystem
 {
     [Dependency] private IPrototypeManager _prototypes = default!;
-    [Dependency] private ILocalizationManager _localization = default!;
     [Dependency] private ResearchSystem _research = default!;
     [Dependency] private BotanySystem _botany = default!;
     [Dependency] private SCMFoodFreshnessSystem _freshness = default!;
@@ -226,17 +224,9 @@ public sealed partial class BotanicalResearchExchangeSystem : EntitySystem
             if (!TryGetTechnology(project, out var tech) || !database.SupportedDisciplines.Any(discipline => discipline == tech.Discipline) ||
                 AlreadyKnown(server, database, project))
                 continue;
-            var names = project.Species.Select(species =>
-            {
-                if (_prototypes.TryIndex<SeedPrototype>(species, out var seed) &&
-                    _localization.TryGetString(seed.DisplayName, out var name))
-                    return name;
-                return Loc.GetString("scm-bio-project-unknown-species");
-            });
-            args.PushMarkup(Loc.GetString("scm-bio-project-examine",
+            args.PushText(Loc.GetString("scm-bio-project-examine",
                 ("name", Loc.GetString(tech.Name)), ("count", Count(server.Owner, project)),
-                ("required", project.SamplesRequired), ("cost", project.ReducedCost), ("normal", tech.Cost),
-                ("species", string.Join(", ", names))));
+                ("required", project.SamplesRequired)));
         }
     }
 

@@ -4,6 +4,7 @@ using System.Linq;
 using Content.Client.Verbs;
 using Content.IntegrationTests.Tests.Interaction;
 using Content.Server.Botany;
+using Content.Server.Examine;
 using Content.Server._SCM.Research;
 using Content.Shared._SCM.Research;
 using Content.Shared.Chemistry.EntitySystems;
@@ -46,6 +47,12 @@ public sealed class BotanicalResearchExchangeTest : InteractionTest
         var technology = ProtoMan.Index<TechnologyPrototype>(FixtureHydroponicsId);
         EntityUid a = default, b = default, blue = default, chilly = default, duplicate = default;
         var pos = Position(SPlayer);
+
+        string[] ExamineProjects() => Server.System<ExamineSystem>().GetExamineText(a, SPlayer)
+            .ToString().Split('\n', StringSplitOptions.TrimEntries);
+        string Progress(TechnologyPrototype tech, int count, int required) =>
+            Loc.GetString("scm-bio-project-examine", ("name", Loc.GetString(tech.Name)),
+                ("count", count), ("required", required));
         await Server.WaitAssertion(() =>
         {
             SEntMan.RemoveComponent<ApcPowerReceiverComponent>(console);
@@ -54,6 +61,10 @@ public sealed class BotanicalResearchExchangeTest : InteractionTest
             SEntMan.RemoveComponent<ApcPowerReceiverComponent>(a);
             SEntMan.RemoveComponent<ApcPowerReceiverComponent>(b);
             research.RegisterClient(console, a);
+            var lines = ExamineProjects();
+            Assert.That(lines, Does.Contain(Progress(technology, 0, 2)));
+            Assert.That(lines, Does.Contain(Progress(ProtoMan.Index<TechnologyPrototype>(FixtureIndustrialmedicineId), 0, 3)));
+            Assert.That(string.Join(" ", lines), Does.Not.Contain("6500").And.Not.Contain("13500"));
             research.ModifyServerPoints(a, Cost);
             research.ModifyServerPoints(b, Cost);
             var tray = SEntMan.SpawnAtPosition("hydroponicsTray", pos.Offset(new(-0.5f, 0)));
@@ -70,6 +81,7 @@ public sealed class BotanicalResearchExchangeTest : InteractionTest
         {
             Assert.That(SEntMan.GetComponent<SCMBotanicalResearchArchiveComponent>(a)
                 .Submitted["SCMHydroponicsSpecimens"], Is.EquivalentTo(new[] { "blueTomato" }));
+            Assert.That(ExamineProjects(), Does.Contain(Progress(technology, 1, 2)));
             Assert.That(exchange.TrySubmitSample(a, duplicate), Is.EqualTo(BotanicalSubmissionResult.Duplicate));
             Assert.That(SEntMan.IsQueuedForDeletion(duplicate), Is.False);
             Assert.That(HandSys.TryPickupAnyHand(SPlayer, chilly), Is.True);
@@ -117,6 +129,7 @@ public sealed class BotanicalResearchExchangeTest : InteractionTest
         await Server.WaitAssertion(() =>
         {
             Assert.That(research.IsTechnologyUnlocked(a, technology), Is.True);
+            Assert.That(ExamineProjects(), Does.Not.Contain(Progress(technology, 2, 2)));
             Assert.That(SEntMan.GetComponent<ResearchServerComponent>(a).Points, Is.Zero);
             research.RegisterClient(console, b);
             Assert.That(research.UnlockTechnology(console, technology, SPlayer), Is.False);
