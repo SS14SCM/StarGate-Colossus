@@ -336,6 +336,8 @@ reagent-effect-guidebook-plant-cryoxadone =
         [1] Омолаживает
        *[other] омолаживают
     } растение, в зависимости от возраста растения и времени его роста
+reagent-effect-guidebook-plant-kudzu-remove = Убирает признак кудзу у живого растения
+
 reagent-effect-guidebook-plant-phalanximine =
     { $chance ->
         [1] Восстанавливает

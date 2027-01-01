@@ -83,6 +83,7 @@
   color: "#49002E"
   physicalDesc: reagent-physical-desc-bubbling
   plantMetabolism:
+    - !type:PlantRemoveKudzu {} # SCM
     - !type:PlantAdjustToxins
       amount: 6
     - !type:PlantAdjustWeeds
