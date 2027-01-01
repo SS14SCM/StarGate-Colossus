@@ -1,9 +1,15 @@
 #nullable enable
 
+using System.Collections.Generic;
 using System.Linq;
 using Content.Client.Verbs;
+using Content.Client._Goobstation.Research.UI;
+using Content.Shared._Goobstation.Research;
+using Robust.Client.UserInterface.Controls;
+using Robust.Shared.Utility;
 using Content.IntegrationTests.Tests.Interaction;
 using Content.Server.Botany;
+using Content.Server.Examine;
 using Content.Server._SCM.Research;
 using Content.Shared._SCM.Research;
 using Content.Shared.Chemistry.EntitySystems;
@@ -46,6 +52,12 @@ public sealed class BotanicalResearchExchangeTest : InteractionTest
         var technology = ProtoMan.Index<TechnologyPrototype>(FixtureHydroponicsId);
         EntityUid a = default, b = default, blue = default, chilly = default, duplicate = default;
         var pos = Position(SPlayer);
+
+        string[] ExamineProjects() => Server.System<ExamineSystem>().GetExamineText(a, SPlayer)
+            .ToString().Split('\n', StringSplitOptions.TrimEntries);
+        string Progress(TechnologyPrototype tech, int count, int required) =>
+            Loc.GetString("scm-bio-project-examine", ("name", Loc.GetString(tech.Name)),
+                ("count", count), ("required", required));
         await Server.WaitAssertion(() =>
         {
             SEntMan.RemoveComponent<ApcPowerReceiverComponent>(console);
@@ -54,6 +66,10 @@ public sealed class BotanicalResearchExchangeTest : InteractionTest
             SEntMan.RemoveComponent<ApcPowerReceiverComponent>(a);
             SEntMan.RemoveComponent<ApcPowerReceiverComponent>(b);
             research.RegisterClient(console, a);
+            var lines = ExamineProjects();
+            Assert.That(lines, Does.Contain(Progress(technology, 0, 2)));
+            Assert.That(lines, Does.Contain(Progress(ProtoMan.Index<TechnologyPrototype>(FixtureIndustrialmedicineId), 0, 3)));
+            Assert.That(string.Join(" ", lines), Does.Not.Contain("6500").And.Not.Contain("13500"));
             research.ModifyServerPoints(a, Cost);
             research.ModifyServerPoints(b, Cost);
             var tray = SEntMan.SpawnAtPosition("hydroponicsTray", pos.Offset(new(-0.5f, 0)));
@@ -70,6 +86,7 @@ public sealed class BotanicalResearchExchangeTest : InteractionTest
         {
             Assert.That(SEntMan.GetComponent<SCMBotanicalResearchArchiveComponent>(a)
                 .Submitted["SCMHydroponicsSpecimens"], Is.EquivalentTo(new[] { "blueTomato" }));
+            Assert.That(ExamineProjects(), Does.Contain(Progress(technology, 1, 2)));
             Assert.That(exchange.TrySubmitSample(a, duplicate), Is.EqualTo(BotanicalSubmissionResult.Duplicate));
             Assert.That(SEntMan.IsQueuedForDeletion(duplicate), Is.False);
             Assert.That(HandSys.TryPickupAnyHand(SPlayer, chilly), Is.True);
@@ -117,6 +134,7 @@ public sealed class BotanicalResearchExchangeTest : InteractionTest
         await Server.WaitAssertion(() =>
         {
             Assert.That(research.IsTechnologyUnlocked(a, technology), Is.True);
+            Assert.That(ExamineProjects(), Does.Not.Contain(Progress(technology, 2, 2)));
             Assert.That(SEntMan.GetComponent<ResearchServerComponent>(a).Points, Is.Zero);
             research.RegisterClient(console, b);
             Assert.That(research.UnlockTechnology(console, technology, SPlayer), Is.False);
@@ -156,6 +174,213 @@ public sealed class BotanicalResearchExchangeTest : InteractionTest
             Assert.That(SEntMan.GetComponent<ResearchServerComponent>(machine).Points, Is.Zero);
             Assert.That(exchange.TryCompleteProject(machine, project, SPlayer), Is.False);
         });
+    }
+
+    [Test]
+    public async Task OpenResearchWindowShowsFinalSampleDiscountAndPurchasesTheQuotedServer()
+    {
+        var console = ToServer(await SpawnTarget("ComputerResearchAndDevelopment"));
+        var research = Server.System<ResearchSystem>();
+        var exchange = Server.System<BotanicalResearchExchangeSystem>();
+        var tech = ProtoMan.Index<TechnologyPrototype>(FixtureIndustrialmedicineId);
+        EntityUid a = default, b = default, final = default;
+        await Server.WaitAssertion(() =>
+        {
+            var pos = Position(SPlayer);
+            SEntMan.RemoveComponent<ApcPowerReceiverComponent>(console);
+            SEntMan.GetComponent<AccessReaderComponent>(console).AccessLists.Clear();
+            a = SEntMan.SpawnAtPosition("ResearchAndDevelopmentServer", pos.Offset(new(0.5f, 0)));
+            b = SEntMan.SpawnAtPosition("ResearchAndDevelopmentServer", pos.Offset(new(0.5f, 1)));
+            foreach (var server in new[] { a, b })
+            {
+                SEntMan.RemoveComponent<ApcPowerReceiverComponent>(server);
+                foreach (var prereq in tech.TechnologyPrerequisites)
+                    research.AddTechnology(server, ProtoMan.Index(prereq));
+                research.ModifyServerPoints(server, tech.Cost);
+            }
+            research.RegisterClient(console, a);
+            var tray = SEntMan.SpawnAtPosition("hydroponicsTray", pos.Offset(new(-0.5f, 0)));
+            EntityUid Harvest(string species) => HarvestFixture(tray, CloneFixture(ProtoMan.Index<SeedPrototype>(species)), pos).First();
+            Assert.That(exchange.TrySubmitSample(a, Harvest("bloodTomato")), Is.EqualTo(BotanicalSubmissionResult.Accepted));
+            Assert.That(exchange.TrySubmitSample(a, Harvest("ambrosiaDeus")), Is.EqualTo(BotanicalSubmissionResult.Accepted));
+            final = Harvest("spacemansTrumpet");
+        });
+        await Interact(console, Position(console), awaitDoAfters: false);
+        await RunTicks(15);
+        await OpenResearchDiscipline(tech.Discipline);
+        var before = await Quote(console);
+        Assert.That(before.Discounts.ContainsKey(tech.ID), Is.False);
+        Assert.That(before.Researches[tech.ID], Is.EqualTo(ResearchAvailability.Available));
+        await Client.WaitAssertion(() =>
+        {
+            var window = GetWindow<FancyResearchConsoleMenu>();
+            var clientTech = Client.ResolveDependency<IPrototypeManager>().Index<TechnologyPrototype>(tech.ID);
+            window.SelectTech(clientTech, window.List[tech.ID]);
+            AssertWindowPrice(window, tech.Cost, enabled: true);
+        });
+
+        await Server.WaitAssertion(() =>
+            Assert.That(exchange.TrySubmitSample(a, final), Is.EqualTo(BotanicalSubmissionResult.Accepted)));
+        await RunTicks(15);
+        var discounted = await Quote(console);
+        Assert.That(discounted.Points, Is.EqualTo(before.Points), "Specimens change prices, not RP.");
+        Assert.That(discounted.Discounts[tech.ID], Is.EqualTo(9000));
+        Assert.That(discounted.Researches[tech.ID], Is.EqualTo(before.Researches[tech.ID]), "Even without availability changes the panel must refresh.");
+        await Client.WaitAssertion(() => AssertWindowPrice(GetWindow<FancyResearchConsoleMenu>(), 9000, enabled: true));
+
+        await Server.WaitPost(() => research.RegisterClient(console, b));
+        await RunTicks(15);
+        await Client.WaitAssertion(() => AssertWindowPrice(GetWindow<FancyResearchConsoleMenu>(), tech.Cost, enabled: true));
+        await SendBui(ResearchConsoleUiKey.Key, new ConsoleUnlockTechnologyMessage(tech.ID, discounted.Server!.Value, 9000));
+        // This older normal-priced quote also exactly matches B's current price; the server binding must still reject it.
+        await SendBui(ResearchConsoleUiKey.Key, new ConsoleUnlockTechnologyMessage(tech.ID, before.Server!.Value, tech.Cost));
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(research.IsTechnologyUnlocked(a, tech), Is.False);
+            Assert.That(research.IsTechnologyUnlocked(b, tech), Is.False);
+            Assert.That(SEntMan.GetComponent<ResearchServerComponent>(b).Points, Is.EqualTo(tech.Cost));
+            research.RegisterClient(console, a);
+        });
+        await RunTicks(15);
+        // Points below the undiscounted price still leave both standard purchase controls enabled.
+        await Server.WaitPost(() => research.ModifyServerPoints(a, 9000 - tech.Cost));
+        await RunTicks(15);
+        var current = await Quote(console);
+        await Client.WaitAssertion(() => AssertWindowPrice(GetWindow<FancyResearchConsoleMenu>(), 9000, enabled: true));
+        await SendBui(ResearchConsoleUiKey.Key, new ConsoleUnlockTechnologyMessage(tech.ID, current.Server!.Value, tech.Cost));
+        await Server.WaitAssertion(() =>
+            Assert.That(SEntMan.GetComponent<ResearchServerComponent>(a).Points, Is.EqualTo(9000)));
+        Button? buy = null;
+        await Client.WaitAssertion(() => buy = GetControlFromField<Button>("ResearchButton",
+            GetControlFromField<FancyTechnologyInfoPanel>("_infoPanel", GetWindow<FancyResearchConsoleMenu>())));
+        await ClickControl(buy!);
+        await RunTicks(15);
+        await SendBui(ResearchConsoleUiKey.Key, new ConsoleUnlockTechnologyMessage(tech.ID, current.Server!.Value, 9000));
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(research.IsTechnologyUnlocked(a, tech), Is.True);
+            Assert.That(SEntMan.GetComponent<ResearchServerComponent>(a).Points, Is.Zero);
+            Assert.That(research.IsTechnologyUnlocked(b, tech), Is.False);
+            Assert.That(SEntMan.GetComponent<ResearchServerComponent>(b).Points, Is.EqualTo(tech.Cost));
+            Assert.That(SEntMan.GetComponent<SCMBotanicalResearchArchiveComponent>(a).CompletedProjects,
+                Does.Contain(FixtureScmindustrialmedicinespecimensId));
+        });
+        await CloseBui(ResearchConsoleUiKey.Key);
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task DiscountedResearchPlansUseServerQuotesAndSealEveryPurchasedProject(bool wholeDiscipline)
+    {
+        var console = ToServer(await SpawnTarget("ComputerResearchAndDevelopment"));
+        var research = Server.System<ResearchSystem>();
+        var exchange = Server.System<BotanicalResearchExchangeSystem>();
+        var tech = ProtoMan.Index<TechnologyPrototype>(FixtureIndustrialmedicineId);
+        var hydro = ProtoMan.Index<TechnologyPrototype>(FixtureHydroponicsId);
+        EntityUid machine = default;
+        List<TechnologyPrototype> plan = new();
+        int expectedCost = 0;
+        await Server.WaitAssertion(() =>
+        {
+            var pos = Position(SPlayer);
+            SEntMan.RemoveComponent<ApcPowerReceiverComponent>(console);
+            SEntMan.GetComponent<AccessReaderComponent>(console).AccessLists.Clear();
+            machine = SEntMan.SpawnAtPosition("ResearchAndDevelopmentServer", pos.Offset(new(0.5f, 0)));
+            SEntMan.RemoveComponent<ApcPowerReceiverComponent>(machine);
+            research.RegisterClient(console, machine);
+            var tray = SEntMan.SpawnAtPosition("hydroponicsTray", pos.Offset(new(-0.5f, 0)));
+            foreach (var species in new[] { "bloodTomato", "ambrosiaDeus", "spacemansTrumpet", "blueTomato", "chilly" })
+            {
+                var fruit = HarvestFixture(tray, CloneFixture(ProtoMan.Index<SeedPrototype>(species)), pos).First();
+                Assert.That(exchange.TrySubmitSample(machine, fruit), Is.EqualTo(BotanicalSubmissionResult.Accepted));
+            }
+            var database = SEntMan.GetComponent<TechnologyDatabaseComponent>(machine);
+            var unlocked = database.UnlockedTechnologies.Select(t => t.Id).ToList();
+            var supported = database.SupportedDisciplines.Select(t => t.Id).ToList();
+            plan = wholeDiscipline
+                ? ResearchUnlockAll.Plan(ProtoMan, unlocked, supported, tech.Discipline)
+                : ResearchUnlockAll.PlanFor(ProtoMan, unlocked, supported, tech);
+            Assert.That(plan, Does.Contain(tech));
+            Assert.That(plan.Count, Is.GreaterThan(1));
+            if (wholeDiscipline)
+                Assert.That(plan, Does.Contain(hydro));
+            expectedCost = plan.Sum(t => t.ID == tech.ID ? 9000 : t.ID == hydro.ID ? 6500 : t.Cost);
+            research.ModifyServerPoints(machine, expectedCost - 1);
+        });
+        await Interact(console, Position(console), awaitDoAfters: false);
+        await RunTicks(15);
+        await OpenResearchDiscipline(tech.Discipline);
+        var quote = await Quote(console);
+        Assert.That(quote.Discounts[tech.ID], Is.EqualTo(9000));
+        Assert.That(quote.Discounts[hydro.ID], Is.EqualTo(6500));
+        Assert.That(quote.Researches[tech.ID], Is.EqualTo(ResearchAvailability.Unavailable));
+        BoundUserInterfaceMessage Purchase(int cost) => wholeDiscipline
+            ? new ConsoleUnlockAllTechnologiesMessage(tech.Discipline, quote.Server!.Value, cost)
+            : new ConsoleUnlockWithPrerequisitesMessage(tech.ID, quote.Server!.Value, cost);
+        await SendBui(ResearchConsoleUiKey.Key, Purchase(expectedCost));
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(plan.All(t => !research.IsTechnologyUnlocked(machine, t)), Is.True, "An unaffordable plan must not purchase any prerequisite.");
+            Assert.That(SEntMan.GetComponent<ResearchServerComponent>(machine).Points, Is.EqualTo(expectedCost - 1));
+            research.ModifyServerPoints(machine, 1);
+        });
+        await RunTicks(15);
+        await Client.WaitAssertion(() =>
+        {
+            var window = GetWindow<FancyResearchConsoleMenu>();
+            var clientTech = Client.ResolveDependency<IPrototypeManager>().Index<TechnologyPrototype>(tech.ID);
+            window.SelectTech(clientTech, window.List[tech.ID]);
+            AssertWindowPrice(window, 9000, enabled: false);
+            var panel = GetControlFromField<FancyTechnologyInfoPanel>("_infoPanel", window);
+            Assert.That(GetControlFromField<Button>("UnlockWithPrerequisitesButton", panel).Disabled, Is.False);
+        });
+        await SendBui(ResearchConsoleUiKey.Key, Purchase(plan.Sum(t => t.Cost)));
+        await Server.WaitAssertion(() =>
+            Assert.That(SEntMan.GetComponent<ResearchServerComponent>(machine).Points, Is.EqualTo(expectedCost)));
+        await SendBui(ResearchConsoleUiKey.Key, Purchase(expectedCost));
+        await SendBui(ResearchConsoleUiKey.Key, Purchase(expectedCost));
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(plan.All(t => research.IsTechnologyUnlocked(machine, t)), Is.True);
+            Assert.That(SEntMan.GetComponent<ResearchServerComponent>(machine).Points, Is.Zero);
+            var completed = SEntMan.GetComponent<SCMBotanicalResearchArchiveComponent>(machine).CompletedProjects;
+            Assert.That(completed, Does.Contain(FixtureScmindustrialmedicinespecimensId));
+            Assert.That(completed.Contains("SCMHydroponicsSpecimens"), Is.EqualTo(plan.Contains(hydro)));
+        });
+        await CloseBui(ResearchConsoleUiKey.Key);
+    }
+
+    private async Task OpenResearchDiscipline(ProtoId<TechDisciplinePrototype> discipline)
+    {
+        Button? button = null;
+        await Client.WaitAssertion(() =>
+        {
+            var name = Loc.GetString(Client.ResolveDependency<IPrototypeManager>().Index(discipline).UiName);
+            var grid = GetControlFromField<GridContainer>("DisciplineGrid", GetWindow<FancyResearchConsoleMenu>());
+            button = grid.Children.OfType<Button>().Single(b => b.Children.OfType<BoxContainer>()
+                .SelectMany(c => c.Children.OfType<Label>()).Any(label => label.Text == name));
+        });
+        await ClickControl(button!);
+    }
+
+    private async Task<ResearchConsoleBoundInterfaceState> Quote(EntityUid console)
+    {
+        ResearchConsoleBoundInterfaceState? quote = null;
+        await Server.WaitAssertion(() => Assert.That(Server.System<SharedUserInterfaceSystem>().TryGetUiState<ResearchConsoleBoundInterfaceState>(console,
+            ResearchConsoleUiKey.Key, out quote), Is.True));
+        return quote!;
+    }
+
+    private void AssertWindowPrice(FancyResearchConsoleMenu window, int cost, bool enabled)
+    {
+        var panel = GetControlFromField<FancyTechnologyInfoPanel>("_infoPanel", window);
+        Assert.That(panel.VisibleInTree, Is.True);
+        var label = GetControlFromField<RichTextLabel>("TechnologyCostLabel", panel);
+        Assert.That(label.GetFormattedMessage()!.ToString(), Is.EqualTo(
+            FormattedMessage.FromMarkupOrThrow(Loc.GetString("research-console-tech-cost-label", ("cost", cost))).ToString()));
+        Assert.That(GetControlFromField<Button>("ResearchButton", panel).Disabled, Is.EqualTo(!enabled));
+        if (enabled)
+            Assert.That(GetControlFromField<Button>("UnlockWithPrerequisitesButton", panel).Disabled, Is.False);
     }
 
     [Test]

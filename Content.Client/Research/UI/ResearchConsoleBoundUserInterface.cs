@@ -25,9 +25,10 @@ public sealed class ResearchConsoleBoundUserInterface : BoundUserInterface
         _consoleMenu = this.CreateWindow<ResearchConsoleMenu>();
         _consoleMenu.SetEntity(owner);
 
-        _consoleMenu.OnTechnologyCardPressed += id =>
+        _consoleMenu.OnTechnologyCardPressed += (id, cost) =>
         {
-            SendMessage(new ConsoleUnlockTechnologyMessage(id));
+            if (State is ResearchConsoleBoundInterfaceState { Server: { } server })
+                SendMessage(new ConsoleUnlockTechnologyMessage(id, server, cost));
         };
 
         _consoleMenu.OnServerButtonPressed += () =>

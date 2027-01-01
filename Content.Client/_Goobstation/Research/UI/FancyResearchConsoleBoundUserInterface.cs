@@ -28,9 +28,10 @@ public sealed class FancyResearchConsoleBoundUserInterface : BoundUserInterface
         _consoleMenu.SetEntity(owner);
         _consoleMenu.OnClose += () => _consoleMenu = null;
 
-        _consoleMenu.OnTechnologyCardPressed += id =>
+        _consoleMenu.OnTechnologyCardPressed += (id, cost) =>
         {
-            SendMessage(new ConsoleUnlockTechnologyMessage(id));
+            if (State is ResearchConsoleBoundInterfaceState { Server: { } server })
+                SendMessage(new ConsoleUnlockTechnologyMessage(id, server, cost));
         };
 
         _consoleMenu.OnServerButtonPressed += () =>
@@ -39,14 +40,16 @@ public sealed class FancyResearchConsoleBoundUserInterface : BoundUserInterface
         };
 
         // SCM-start:: research a whole discipline or everything
-        _consoleMenu.OnUnlockAllPressed += discipline =>
+        _consoleMenu.OnUnlockAllPressed += (discipline, cost) =>
         {
-            SendMessage(new ConsoleUnlockAllTechnologiesMessage(discipline));
+            if (State is ResearchConsoleBoundInterfaceState { Server: { } server })
+                SendMessage(new ConsoleUnlockAllTechnologiesMessage(discipline, server, cost));
         };
 
-        _consoleMenu.OnUnlockWithPrerequisitesPressed += technology =>
+        _consoleMenu.OnUnlockWithPrerequisitesPressed += (technology, cost) =>
         {
-            SendMessage(new ConsoleUnlockWithPrerequisitesMessage(technology));
+            if (State is ResearchConsoleBoundInterfaceState { Server: { } server })
+                SendMessage(new ConsoleUnlockWithPrerequisitesMessage(technology, server, cost));
         };
 		// SCM-end.
     }
@@ -61,7 +64,7 @@ public sealed class FancyResearchConsoleBoundUserInterface : BoundUserInterface
         if (State is not ResearchConsoleBoundInterfaceState rState)
             return;
 
-        _consoleMenu?.UpdatePanels(rState.Researches);
+        _consoleMenu?.UpdatePanels(rState);
         _consoleMenu?.UpdateInformationPanel(rState.Points);
     }
 
@@ -76,8 +79,8 @@ public sealed class FancyResearchConsoleBoundUserInterface : BoundUserInterface
         // Thats for avoiding refresh spam when only points are updated
         if (_consoleMenu == null)
             return;
-        if (!_consoleMenu.List.SequenceEqual(castState.Researches))
-            _consoleMenu.UpdatePanels(castState.Researches);
+        if (!_consoleMenu.MatchesResearchState(castState))
+            _consoleMenu.UpdatePanels(castState);
         if (_consoleMenu.Points != castState.Points)
             _consoleMenu.UpdateInformationPanel(castState.Points);
     }

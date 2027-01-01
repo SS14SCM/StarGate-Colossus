@@ -10,18 +10,22 @@ namespace Content.Shared._SCM.Research;
 /// or of every discipline when <see cref="Discipline"/> is null.
 /// </summary>
 [Serializable, NetSerializable]
-public sealed class ConsoleUnlockAllTechnologiesMessage(ProtoId<TechDisciplinePrototype>? discipline) : BoundUserInterfaceMessage
+public sealed class ConsoleUnlockAllTechnologiesMessage(ProtoId<TechDisciplinePrototype>? discipline, NetEntity server, int quotedCost) : BoundUserInterfaceMessage
 {
     public ProtoId<TechDisciplinePrototype>? Discipline = discipline;
+    public NetEntity Server = server;
+    public int QuotedCost = quotedCost;
 }
 
 /// <summary>
 /// Asks the research console to unlock a technology together with every prerequisite it is still missing.
 /// </summary>
 [Serializable, NetSerializable]
-public sealed class ConsoleUnlockWithPrerequisitesMessage(ProtoId<TechnologyPrototype> technology) : BoundUserInterfaceMessage
+public sealed class ConsoleUnlockWithPrerequisitesMessage(ProtoId<TechnologyPrototype> technology, NetEntity server, int quotedCost) : BoundUserInterfaceMessage
 {
     public ProtoId<TechnologyPrototype> Technology = technology;
+    public NetEntity Server = server;
+    public int QuotedCost = quotedCost;
 }
 
 /// <summary>
@@ -71,10 +75,11 @@ public static class ResearchUnlockAll
         return state.Result;
     }
 
-    public static int TotalCost(IEnumerable<TechnologyPrototype> technologies)
-    {
-        return technologies.Sum(t => t.Cost);
-    }
+    public static int Cost(TechnologyPrototype technology, IReadOnlyDictionary<string, int>? discounts = null)
+        => discounts?.GetValueOrDefault(technology.ID, technology.Cost) ?? technology.Cost;
+
+    public static int TotalCost(IEnumerable<TechnologyPrototype> technologies, IReadOnlyDictionary<string, int>? discounts = null)
+        => technologies.Sum(t => Cost(t, discounts));
 
     private sealed class PlanState(
         IPrototypeManager prototypes,

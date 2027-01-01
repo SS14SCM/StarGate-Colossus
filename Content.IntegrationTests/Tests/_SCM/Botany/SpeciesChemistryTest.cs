@@ -4,7 +4,10 @@ using Content.Server.Botany;
 using Content.Server.Botany.Components;
 using Content.Server.Botany.Systems;
 using Content.Server.EntityEffects.Effects;
+using Content.Shared.Chemistry.EntitySystems;
+using Content.Shared.Chemistry.Reagent;
 using Content.Shared.DoAfter;
+using Content.Shared.FixedPoint;
 using Content.Shared.EntityEffects;
 using Content.Shared.Random;
 using Content.Shared.Swab;
@@ -28,13 +31,14 @@ public sealed class SpeciesChemistryTest
     ];
 
     private const string Tomato = "tomato";
+    private const string Eggfruit = "eggy";
     private const string Aloe = "aloe";
     private static readonly ProtoId<WeightedRandomFillSolutionPrototype> MutationPool = "RandomPickBotanyReagent";
 
     private static IReadOnlyDictionary<string, SeedChemQuantity> Chemistry(SeedData seed) => seed.Chemicals;
 
     [Test]
-    public async Task SwabsKeepSpeciesChemistryAndStillCrossOrdinaryReagents()
+    public async Task SwabsTransferOrdinaryAndSpeciesChemistryOnlyToEggfruit()
     {
         await using var pair = await PoolManager.GetServerClient(new PoolSettings { Destructive = true });
         var server = pair.Server;
@@ -53,6 +57,7 @@ public sealed class SpeciesChemistryTest
             var swabState = e.GetComponent<BotanySwabComponent>(swab);
             var tomato = protos.Index<SeedPrototype>(Tomato);
             var aloe = protos.Index<SeedPrototype>(Aloe);
+            var eggy = protos.Index<SeedPrototype>(Eggfruit);
             const int trials = 128;
 
             SeedData Pollinate(SeedData source, SeedData target)
@@ -123,42 +128,63 @@ public sealed class SpeciesChemistryTest
                 Assert.That(Chemistry(native)[reagent], Is.EqualTo(original), "Never change the wild genotype.");
             }
 
-            var additions = 0;
-            var removals = 0;
-            var changes = 0;
+            var ordinaryAdds = 0;
+            var uniqueAdds = 0;
+            var statChanges = 0;
+            SeedData carrying = null!;
             var mimana = protos.Index<SeedPrototype>(SpeciesOnly[0].Species);
+            var eggLineage = Pollinate(eggy, eggy);
             for (var i = 0; i < 512; i++)
             {
-                // Real ordinary medicinal chemical (not species-only).
-                var cross = Pollinate(aloe, tomato);
-                if (Chemistry(cross).TryGetValue("Dermaline", out var inherited))
+                // Neither a new reagent, loss of a native reagent, nor changes to shared doses.
+                var cross = Pollinate(mimana, tomato);
+                Assert.That(Chemistry(cross), Is.EquivalentTo(Chemistry(tomato)));
+                cross = Pollinate(aloe, tomato);
+                Assert.That(Chemistry(cross), Is.EquivalentTo(Chemistry(tomato)));
+                if (cross.Yield == aloe.Yield)
+                    statChanges++;
+
+                if (Chemistry(Pollinate(aloe, eggy)).TryGetValue("Dermaline", out var ordinary))
                 {
-                    additions++;
-                    Assert.That(inherited.Inherent, Is.False);
+                    ordinaryAdds++;
+                    Assert.That(ordinary.Inherent, Is.False);
                 }
-                cross = Pollinate(mimana, tomato);
-                if (!Chemistry(cross).ContainsKey("Water"))
-                    removals++;
-                if (Chemistry(cross)["Nutriment"].Equals(Chemistry(mimana)["Nutriment"]))
-                    changes++;
+
+                var collecting = Pollinate(mimana, eggLineage);
+                if (Chemistry(collecting).TryGetValue("MuteToxin", out var unique))
+                {
+                    uniqueAdds++;
+                    Assert.That(unique.Inherent, Is.False);
+                    Assert.That(unique.SpeciesOnly, Is.True);
+                    carrying = collecting;
+                }
             }
 
             TestContext.Out.WriteLine($"Swab: added protected=[{string.Join(", ", leaks)}]; " +
                 $"removed protected=[{string.Join(", ", losses)}]; changed protected=[{string.Join(", ", overwrites)}]; " +
-                $"ordinary add/removal/shared amount={additions}/{removals}/{changes} of 512");
+                $"eggfruit additions ordinary/unique={ordinaryAdds}/{uniqueAdds}, non-eggfruit gene transfers={statChanges} of 512");
             Assert.Multiple(() =>
             {
-                Assert.That(leaks, Is.Empty, "Pollen must not spread species-only chemistry.");
+                Assert.That(leaks, Is.Empty, "Only eggfruit can receive species chemistry.");
                 Assert.That(losses, Is.Empty, "Ordinary pollen must not remove species-only chemistry.");
                 Assert.That(overwrites, Is.Empty, "Same-species pollen must not modify protected amounts.");
-                Assert.That(additions, Is.InRange(190, 322));
-                Assert.That(removals, Is.InRange(190, 322));
-                Assert.That(changes, Is.InRange(190, 322));
+                Assert.That(ordinaryAdds, Is.InRange(190, 322));
+                Assert.That(uniqueAdds, Is.InRange(190, 322));
+                Assert.That(statChanges, Is.InRange(190, 322));
             });
 
             // A legal seed-bearing offspring keeps its local chemistry through the actual produce
             // and seed packet creation paths, not only in the abstract merge dictionary.
             var botany = server.System<BotanySystem>();
+            Assert.That(carrying, Is.Not.Null);
+            var solutions = server.System<SharedSolutionContainerSystem>();
+            var egg = botany.AutoHarvest(carrying, map.GridCoords).First();
+            Assert.That(e.GetComponent<MetaDataComponent>(egg).EntityPrototype!.ID, Is.EqualTo("FoodEgg"));
+            Assert.That(solutions.TryGetSolution(egg, "food", out _, out var solution), Is.True);
+            Assert.That(solution!.GetReagentQuantity(new ReagentId("MuteToxin", null)), Is.GreaterThan(FixedPoint2.Zero));
+            for (var i = 0; i < trials; i++)
+                Assert.That(Chemistry(Pollinate(carrying, tomato)), Is.EquivalentTo(Chemistry(tomato)));
+
             foreach (var (species, reagent) in SpeciesOnly)
             {
                 var native = protos.Index<SeedPrototype>(species);
