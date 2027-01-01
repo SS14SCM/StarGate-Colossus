@@ -13,22 +13,24 @@ public sealed partial class ESAttachmentSlotButton : BoxContainer
         RobustXamlLoader.Load(this);
     }
 
-    public ESAttachmentSlotButton(IEntityManager entMan, ESGunAttachmentSlot slot, Entity<ESGunAttachmentComponent>? attachment)
+    // SCM-start
+    public ESAttachmentSlotButton(IEntityManager entMan, ESGunAttachmentSlot slot, EntityUid? installed, bool enabled)
+        : this()
     {
-        RobustXamlLoader.Load(this);
-
         SlotNameLabel.Text = Loc.GetString("es-gun-attachments-ui-label-slot-name", ("slot", Loc.GetString(slot.Name)));
-
-        if (attachment != null)
+        if (installed is { } module)
         {
-            var metaData = entMan.GetComponent<MetaDataComponent>(attachment.Value);
-            ContainerButton.Text = Loc.GetString("es-gun-attachments-ui-button-slot-fill",
-                ("attachment", metaData.EntityName));
+            ModuleView.SetEntity(module);
+            var name = entMan.GetComponent<MetaDataComponent>(module).EntityName;
+            ModuleName.SetMessage(Loc.GetString("es-gun-attachments-ui-button-slot-fill", ("attachment", name)));
         }
         else
         {
-            ContainerButton.Text = Loc.GetString("es-gun-attachments-ui-button-slot-fill-none");
+            ModuleName.Text = Loc.GetString("es-gun-attachments-ui-button-slot-fill-none");
         }
-    }
-}
 
+        ContainerButton.Text = Loc.GetString(installed == null ? "scm-gun-install" : "scm-gun-remove");
+        ContainerButton.Disabled = !enabled;
+    }
+    // SCM-end
+}

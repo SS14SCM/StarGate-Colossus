@@ -87,7 +87,7 @@
     scale: 1
     shape: hexagon
   - type: TimedDespawn
-    lifetime: 5
+    lifetime: 10 # SCM
   - type: PointLight
     castShadows: false # SCM
     radius: 3.5
@@ -97,9 +97,11 @@
   - type: ConcussiveExplosive # SCM
   - type: Explosive
     explosionType: Default
-    totalIntensity: 8
+    # SCM-start
+    totalIntensity: 16
     intensitySlope: 3
-    maxIntensity: 5
+    maxIntensity: 10
+    # SCM-end
     tileBreakScale: 3
   - type: GatheringProjectile
   - type: MiningGatheringSoft
@@ -107,9 +109,13 @@
   - type: TargetSeeking
     acceleration: 140
     detectionRange: 1200
-    scanArc: 15
-    launchSpeed: 150
-    maxSpeed: 300
+    # SCM-start
+    scanArc: 45
+    maxFlightDistance: 3250
+    turnRate: 75 rad
+    launchSpeed: 350
+    maxSpeed: 550
+    # SCM-end
     trackDelay: 0.1
   - type: Destructible
     thresholds:
@@ -169,9 +175,13 @@
   - type: TargetSeeking
     acceleration: 250
     detectionRange: 1600
-    scanArc: 25
-    launchSpeed: 90
-    maxSpeed: 240
+    # SCM-start
+    scanArc: 35
+    maxFlightDistance: 3750
+    turnRate: 75 rad
+    launchSpeed: 240
+    maxSpeed: 450
+    # SCM-end
     trackDelay: 0.2
     trackingAlgorithm: Predictive # SCM
 
@@ -182,8 +192,8 @@
   categories: [ HideSpawnMenu ]
   components:
   - type: TargetSeeking
-    acceleration: 150
-    # SCM: inherit ASM-150 lock range and scan arc.
+    # SCM: inherit ASM-150 acceleration and guidance.
+    maxFlightDistance: 0 # SCM: keep Vanquisher lifetime-only.
     launchSpeed: 90
     maxSpeed: 300
   - type: ConcussiveExplosive # SCM
@@ -236,7 +246,11 @@
   - type: TargetSeeking
     acceleration: 180
     detectionRange: 2400
-    scanArc: 35
+    # SCM-start
+    scanArc: 45
+    maxFlightDistance: 3500
+    turnRate: 75 rad
+    # SCM-end
     launchSpeed: 120
     maxSpeed: 350
     trackDelay: 0.15
@@ -283,8 +297,12 @@
   - type: MiningGatheringHard
   - type: TargetSeeking
     acceleration: 360 # PD skillcheck
-    detectionRange: 700
-    scanArc: 20
+    # SCM-start
+    detectionRange: 1500
+    scanArc: 30
+    maxFlightDistance: 3500
+    turnRate: 75 rad
+    # SCM-end
     launchSpeed: 300
     maxSpeed: 650
     trackDelay: 0
@@ -336,9 +354,13 @@
   - type: TargetSeeking
     acceleration: 220
     detectionRange: 2400
-    scanArc: 35
-    launchSpeed: 60
-    maxSpeed: 400
+    # SCM-start
+    scanArc: 45
+    maxFlightDistance: 3500
+    turnRate: 75 rad
+    launchSpeed: 350
+    maxSpeed: 650
+    # SCM-end
     trackDelay: 0.2
 
 # Serpent Torpedo
@@ -384,12 +406,16 @@
   - type: MiningGatheringSoft
   - type: MiningGatheringHard
   - type: TargetSeeking
-    acceleration: 100 # low
+    # SCM-start
+    acceleration: 200
     detectionRange: 2000
-    scanArc: 20
-    launchSpeed: 25
-    maxSpeed: 180
-    trackDelay: 2
+    scanArc: 45
+    maxFlightDistance: 4000
+    turnRate: 75 rad
+    launchSpeed: 150
+    maxSpeed: 350
+    trackDelay: 0.3
+    # SCM-end
     trackingAlgorithm: Predictive # SCM
   - type: Destructible
     thresholds:
@@ -449,7 +475,10 @@
   - type: TargetSeeking
     acceleration: 570
     detectionRange: 1200
-    scanArc: 60
+    # SCM-start
+    scanArc: 70
+    turnRate: 75 rad
+    # SCM-end
     launchSpeed: 100
     maxSpeed: 300
     trackDelay: 0.5

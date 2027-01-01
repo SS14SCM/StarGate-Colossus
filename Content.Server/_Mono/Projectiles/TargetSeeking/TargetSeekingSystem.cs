@@ -24,6 +24,7 @@ public sealed partial class TargetSeekingSystem : EntitySystem
     public override void Initialize()
     {
         base.Initialize();
+        UpdatesBefore.Add(typeof(Content.Server.Projectiles.ProjectileSystem)); // SCM: limit the final ray before collision checks.
 
         _projectileQuery = GetEntityQuery<ProjectileComponent>();
         _physicsQuery = GetEntityQuery<PhysicsComponent>();
@@ -154,6 +155,27 @@ public sealed partial class TargetSeekingSystem : EntitySystem
                 _physics.SetLinearVelocity(uid, body.LinearVelocity * (seekingComp.MaxSpeed / velLen), body: body);
 
             // SCM-start
+            // Count the actual path even before lock or after guidance is lost.
+            if (seekingComp.MaxFlightDistance > 0f)
+            {
+                var position = _transform.GetWorldPosition(xform);
+                if (seekingComp.PreviousFlightPosition is { } previous)
+                    seekingComp.DistanceFlown += Vector2.Distance(previous, position);
+                seekingComp.PreviousFlightPosition = position;
+
+                var remaining = seekingComp.MaxFlightDistance - seekingComp.DistanceFlown;
+                if (remaining <= 0.01f)
+                {
+                    _physics.SetLinearVelocity(uid, Vector2.Zero, body: body);
+                    QueueDel(uid);
+                    continue;
+                }
+
+                var step = body.LinearVelocity.Length() * frameTime;
+                if (step > remaining)
+                    _physics.SetLinearVelocity(uid, body.LinearVelocity * (remaining / step), body: body);
+            }
+
             if (seekingComp.TrackDelay > 0f)
             {
                 seekingComp.TrackDelay -= frameTime;
