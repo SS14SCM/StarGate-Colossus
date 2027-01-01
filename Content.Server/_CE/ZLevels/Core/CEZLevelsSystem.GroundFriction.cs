@@ -277,7 +277,8 @@ public sealed partial class CEZLevelsSystem
     {
         var index = new Vector2i(x, y);
         if ((!_map.TryGetTile(mapGrid, index, out var tile) || tile.IsEmpty) &&
-            (expedition == null || !expedition.CoveredGround.TryGetValue(index, out tile)))
+            (expedition == null || !expedition.CoveredGround.TryGetValue(index, out tile) &&
+             !expedition.Medical.CoveredGround.TryGetValue(index, out tile)))
             return 0f;
 
         contact = true;

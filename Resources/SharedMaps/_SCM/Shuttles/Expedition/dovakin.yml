@@ -3072,7 +3072,7 @@ entities:
       powerLoad: 5
     - type: Battery
       startingCharge: 0
-- proto: ComputerSalvageExpedition
+- proto: ComputerRadar
   entities:
   - uid: 450
     components:

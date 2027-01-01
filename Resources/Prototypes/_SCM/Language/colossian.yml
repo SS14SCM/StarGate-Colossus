@@ -1,0 +1,36 @@
+- type: language
+  id: SCMColossian
+  isVisibleLanguage: true
+  speech:
+    color: "#8EDFA1"
+  obfuscation: !type:SyllableObfuscation
+    minSyllables: 1
+    maxSyllables: 3
+    replacement:
+    - al
+    - ber
+    - var
+    - vek
+    - gal
+    - den
+    - dor
+    - en
+    - zen
+    - ir
+    - ka
+    - kol
+    - lex
+    - los
+    - mer
+    - nar
+    - or
+    - pra
+    - rei
+    - sek
+    - sil
+    - sta
+    - ter
+    - tor
+    - ul
+    - fon
+    - cen

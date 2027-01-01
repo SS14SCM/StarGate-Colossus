@@ -346,7 +346,9 @@ public sealed partial class ShuttleSystem
         var inbound = IsExpeditionMap(mapUid);
         if (inbound && (coordinates.EntityId != mapUid ||
             !TryComp<SalvageExpeditionComponent>(mapUid, out var mission) ||
-            mission.Shuttle != shuttleUid || mission.Stage != ExpeditionStage.Added || mission.Closing || mission.Aborted))
+            mission.Closing || mission.Aborted ||
+            !(mission.Shuttle == shuttleUid && mission.Stage == ExpeditionStage.Added ||
+              mission.Rescuer == shuttleUid && mission.Stage != ExpeditionStage.Added)))
             return false;
 
         if (!TrySetupFTL(shuttleUid, component, inbound, returningFrom, out var hyperspace))
@@ -769,6 +771,11 @@ public sealed partial class ShuttleSystem
         _physics.SetAngularVelocity(uid, 0f, body: body);
 
         var target = comp.TargetCoordinates;
+        // SCM-start
+        if (TryComp<SalvageExpeditionComponent>(target.EntityId, out var site) && site.Rescuer == uid)
+            target = comp.TargetCoordinates = EntityManager.System<Content.Server.Salvage.SalvageSystem>()
+                .RescueArrival(target.EntityId, site, uid);
+        // SCM-end
         MapId mapId;
 
         QueueDel(comp.VisualizerEntity);
@@ -1433,7 +1440,7 @@ public sealed partial class ShuttleSystem
         // SCM-start
         // SalvageSystem already reserved the exact deck outline and its border on arrival.
         var expeditionLanding = TryComp<SalvageExpeditionComponent>(mapUid, out var expedition)
-            && expedition.Shuttle == uid && expedition.CoveredGround.Count != 0;
+            && expedition.LandingFor(uid) is { CoveredGround.Count: > 0 };
         // SCM-end
 
         // Mono: grids crush other grids
@@ -1590,9 +1597,29 @@ public sealed partial class ShuttleSystem
             return;
         var xform = _xformQuery.GetComponent(entity);
 
+        // SCM-start
+        if (TryComp<SalvageExpeditionComponent>(comp.TargetCoordinates.EntityId, out var site) &&
+            site.Rescuer == uid)
+        {
+            var salvage = EntityManager.System<Content.Server.Salvage.SalvageSystem>();
+            if (!salvage.CheckRescueCrew(uid, uid) || _dockSystem.GetDocks(uid).Any(dock => dock.Comp.Docked))
+            {
+                comp.StartupStream = _audio.Stop(comp.StartupStream);
+                _thruster.DisableLinearThrusters(entity.Comp2);
+                RemComp<FTLComponent>(uid);
+                _console.RefreshShuttleConsoles(uid);
+                return;
+            }
+        }
+        // SCM-end
+
         // SCM-start: as with a CE layer change, passengers must leave their old contacts behind.
         if (IsExpeditionMap(xform.MapUid))
+        {
+            // A new connection during startup must not pull the other expedition ship along.
+            _dockSystem.UndockDocks(uid);
             EntityManager.System<CEZLevelsSystem>().WgDestroyRiderContacts(uid);
+        }
         // SCM-end
 
         if (TrySkipHyperspace(entity, xform)) // Lua: instant jump

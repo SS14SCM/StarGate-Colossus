@@ -5,7 +5,7 @@
   description: Popular pursuit shuttle from the past. Now is kinda outdated in manner of armor-gun ratings, loved by many mercenaries and expeditors. Though, still capable to strike quite hard.
   price: 135000
   category: Small
-  group: Expedition
+  group: Shipyard # SCM
   access: Mercenary
   shuttlePath: /SharedMaps/_SCM/Shuttles/Expedition/Farseer.yml
   guidebookPage: Null

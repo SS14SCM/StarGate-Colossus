@@ -26,8 +26,6 @@ CONDITIONALLY_ILLEGAL_MATCHES = {
     ],
     "Scrap": [
     ],
-    "Expedition": [
-    ],
     "Custom": [
     ],
     "Security": [

@@ -1,0 +1,47 @@
+- type: radioChannel
+  id: SCMMedicalCenter
+  name: chat-radio-scm-medical-center
+  keycode: 'в'
+  frequency: 1763
+  color: "#40E0D0"
+  longRange: true
+
+- type: entity
+  parent: EncryptionKeyMedical
+  id: SCMEncryptionKeyMedicalCenter
+  name: medical center encryption key
+  description: Grants access to the medical center staff channel.
+  categories: [ DoNotMap ]
+  components:
+  - type: EncryptionKey
+    channels: [ SCMMedicalCenter ]
+    defaultChannel: SCMMedicalCenter
+
+- type: entity
+  parent: ClothingHeadsetMedical
+  id: SCMHeadsetMedicalCenter
+  name: medical center headset
+  description: A paramedic headset with an internal channel for medical center staff.
+  categories: [ DoNotMap ]
+  components:
+  - type: ContainerFill
+    containers:
+      key_slots:
+      - EncryptionKeyMedical
+      - EncryptionKeyCommon
+      - SCMEncryptionKeyMedicalCenter
+
+- type: entity
+  parent: ClothingHeadsetAltCentComSR
+  id: SCMHeadsetMedicalDirector
+  name: medical center director's headset
+  description: A command headset with an internal channel for medical center staff.
+  categories: [ DoNotMap ]
+  components:
+  - type: ContainerFill
+    containers:
+      key_slots:
+      - EncryptionKeyCentCom
+      - EncryptionKeyStationMasterSR
+      - EncryptionKeyDiplomacy
+      - SCMEncryptionKeyMedicalCenter

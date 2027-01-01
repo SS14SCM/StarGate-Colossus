@@ -46,7 +46,7 @@ public sealed class GuideHelpRoutingTests
                     ("AutoSurgeon", "ColossusSurgery"), ("ShipyardConsole", "ColossusCatalogueShipyards"),
                     ("FireControlConsole", "WeaponsSystems"), ("GasCanister", "ColossusAtmosEquipment"),
                     ("Mech", "ColossusMechsHub"), ("GasDepositExtractor", "GasMining"),
-                    ("PartExchanger", "IndustryMachineParts"), ("SalvageExpeditionConsole", "Expeditions"),
+                    ("PartExchanger", "IndustryMachineParts"),
                 })
                 {
                     if (!entity.Components.ContainsKey(component)) continue;

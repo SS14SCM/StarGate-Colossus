@@ -4,6 +4,7 @@ using System.Numerics;
 // SCM-start
 using Content.IntegrationTests.Tests._WG.Planets;
 using Content.Server._WG.Planets.Bounds;
+using Content.Server._SCM.Salvage;
 using Content.Server._WG.Planets.Flight;
 using Content.Server.GameTicking;
 using Content.Server.Parallax;
@@ -60,6 +61,8 @@ public sealed class SalvageExpeditionTest
         var maps = server.System<SharedMapSystem>();
         var station = EntityUid.Invalid;
         var console = EntityUid.Invalid;
+        var pilot = EntityUid.Invalid;
+        var planet = EntityUid.Invalid;
         var mapCount = 0;
         var mission = new SalvageMissionParams
         {
@@ -70,7 +73,7 @@ public sealed class SalvageExpeditionTest
         };
 
         void Claim(ushort index) => em.EventBus.RaiseLocalEvent(console,
-            (object) new ClaimSalvageMessage { UiKey = SalvageConsoleUiKey.Expedition, Index = index });
+            (object) new ClaimSalvageMessage { Actor = pilot, Planet = em.GetNetEntity(planet), UiKey = SalvageConsoleUiKey.Expedition, Index = index });
 
         await server.WaitAssertion(() =>
         {
@@ -81,19 +84,27 @@ public sealed class SalvageExpeditionTest
             server.System<StationSystem>().AddGridToStation(station, grid);
             var data = em.EnsureComponent<SalvageExpeditionDataComponent>(station);
             data.Missions[1] = mission;
-            console = em.SpawnAttachedTo("ComputerSalvageExpedition", new EntityCoordinates(grid, 0.5f, 0.5f)); // SCM
+            // SCM-start
+            var position = new EntityCoordinates(grid, 0.5f, 0.5f);
+            console = em.SpawnAttachedTo("ComputerShuttle", position);
+            server.System<Content.Server.Shuttles.Systems.ShuttleConsoleLockSystem>().ForceUnlock(console);
+            pilot = em.SpawnAttachedTo(PlanetFixture.ViewerProto, position);
+            em.EnsureComponent<PilotComponent>(pilot).Console = console;
+            planet = em.SpawnAttachedTo(null, new EntityCoordinates(home.MapUid, 1000f, 0f));
+            em.EnsureComponent<SCMExpeditionPlanetComponent>(planet);
             mapCount = maps.GetAllMapIds().Count;
 
-            data.Cooldown = true;
+            em.EnsureComponent<FTLComponent>(grid).State = FTLState.Cooldown;
             Claim(1);
             Assert.That(data.Claimed, Is.False);
-            data.Cooldown = false;
+            em.RemoveComponent<FTLComponent>(grid);
+            // SCM-end
             Claim(1);
             Assert.That(data.ActiveMission, Is.EqualTo(1));
 
             // A stale request from the home map must not consume the early return.
             data.CanFinish = true;
-            em.EventBus.RaiseLocalEvent(console, (object) new FinishSalvageMessage { UiKey = SalvageConsoleUiKey.Expedition });
+            em.EventBus.RaiseLocalEvent(console, (object) new FinishSalvageMessage { Actor = pilot, UiKey = SalvageConsoleUiKey.Expedition });
             Assert.That(data.CanFinish, Is.True);
             em.RemoveComponent<ShuttleComponent>(grid);
         });
@@ -104,7 +115,6 @@ public sealed class SalvageExpeditionTest
             var data = em.GetComponent<SalvageExpeditionDataComponent>(station);
             Assert.That(data.ActiveMission, Is.Zero);
             Assert.That(data.CanFinish, Is.False);
-            Assert.That(data.Cooldown, Is.False);
             Assert.That(em.HasComponent<FTLComponent>(grid), Is.False);
             Assert.That(maps.GetAllMapIds().Count, Is.EqualTo(mapCount));
             var rewards = server.System<SharedSalvageSystem>().GetMission(mission.MissionType, mission.Difficulty, mission.Seed).Rewards;
@@ -240,7 +250,7 @@ public sealed class SalvageExpeditionTest
 
             em.RemoveComponent<FTLComponent>(grid);
             var data = em.GetComponent<SalvageExpeditionDataComponent>(station);
-            Assert.That(data.Claimed || data.Cooldown || data.CanFinish, Is.False);
+            Assert.That(data.Claimed || data.CanFinish, Is.False);
         });
 
         var removed = false;
@@ -412,9 +422,16 @@ public sealed class SalvageExpeditionTest
             var deck = new HashSet<Vector2i>();
             if (arrival)
             {
+                var turf = server.System<TurfSystem>();
                 var tiles = maps.GetAllTiles(ship, hull);
                 while (tiles.MoveNext(out var tile))
-                    deck.Add(maps.WorldToTile(surface, terrain, maps.GridTileToWorldPos(ship, hull, tile.Value.GridIndices)));
+                {
+                    var cell = maps.WorldToTile(surface, terrain, maps.GridTileToWorldPos(ship, hull, tile.Value.GridIndices));
+                    deck.Add(cell);
+                    var definition = turf.GetContentTileDefinition(tile.Value.Tile);
+                    if (definition.Transparent || definition.Vertices.Count == 3)
+                        Assert.That(maps.GetTileRef(surface, terrain, cell).Tile.IsEmpty, Is.False, $"Exposed ground {cell}");
+                }
                 firstLanding.UnionWith(deck);
             }
             else
@@ -424,11 +441,12 @@ public sealed class SalvageExpeditionTest
             Assert.That(deck, Is.Not.Empty);
             foreach (var index in deck)
             {
-                Assert.That(maps.GetTileRef(surface, terrain, index).Tile.IsEmpty, Is.True, $"Under deck {index}");
+                Assert.That(biomes.WgIsPinned((surface, biome), index));
                 for (var x = -1; x <= 1; x++)
                 for (var y = -1; y <= 1; y++)
                     border.Add(index + new Vector2i(x, y));
             }
+            Assert.That(deck.Any(i => maps.GetTileRef(surface, terrain, i).Tile.IsEmpty), Is.True);
             border.ExceptWith(deck);
             Assert.That(border, Is.Not.Empty);
             foreach (var index in border)
@@ -481,12 +499,11 @@ public sealed class SalvageExpeditionTest
             ship = loaded!.Value.Owner;
             var stations = server.System<StationSystem>();
             station = stations.InitializeNewStation(prototypes.Index<GameMapPrototype>(vesselId).Stations[vesselId], [ship]);
-            var consoles = em.AllEntityQueryEnumerator<SalvageExpeditionConsoleComponent, TransformComponent>();
-            while (consoles.MoveNext(out var uid, out _, out var xform))
-            {
-                if (xform.GridUid == ship)
-                    console = uid;
-            }
+            console = PlanetFixture.FindShuttleConsole(em, ship);
+            var planet = em.SpawnAttachedTo(null, new EntityCoordinates(home, 1000f, 0f));
+            em.EnsureComponent<SCMExpeditionPlanetComponent>(planet);
+            pilot = em.SpawnAttachedTo(PlanetFixture.ViewerProto, em.GetComponent<TransformComponent>(console).Coordinates);
+            em.EnsureComponent<PilotComponent>(pilot).Console = console;
 
             Assert.That(stations.GetOwningStation(console), Is.EqualTo(station));
             Missions().Missions[1] = new SalvageMissionParams
@@ -497,7 +514,7 @@ public sealed class SalvageExpeditionTest
                 MissionType = SalvageMissionType.Destruction,
             };
             em.EventBus.RaiseLocalEvent(console,
-                (object) new ClaimSalvageMessage { UiKey = SalvageConsoleUiKey.Expedition, Index = 1 });
+                (object) new ClaimSalvageMessage { Actor = pilot, Planet = em.GetNetEntity(planet), UiKey = SalvageConsoleUiKey.Expedition, Index = 1 });
             Assert.That(Missions().Claimed, Is.True);
         });
 
@@ -536,8 +553,6 @@ public sealed class SalvageExpeditionTest
             var status = em.GetComponent<WGConsoleOrbitTargetComponent>(helm);
             Assert.That(status.PlanetName, Is.EqualTo(em.GetComponent<MetaDataComponent>(surface).EntityName));
             Assert.That(status.Planet, Is.Null);
-            pilot = em.SpawnAttachedTo(PlanetFixture.ViewerProto, em.GetComponent<TransformComponent>(helm).Coordinates);
-            em.EnsureComponent<PilotComponent>(pilot).Console = helm;
             levels.WgTryGetLiftRatio(ship, out var ratio);
             Assert.That(levels.WgCanLiftoff(ship, out var reason), Is.True, $"{vesselId} lift {ratio}: {reason}");
             Assert.That(levels.WgManeuveringFactor(ship), Is.Positive);
@@ -584,13 +599,12 @@ public sealed class SalvageExpeditionTest
         await server.WaitRunTicks(2);
         await server.WaitAssertion(() =>
         {
-            em.DeleteEntity(pilot);
             Assert.That(em.GetComponent<PhysicsComponent>(ship).BodyStatus, Is.EqualTo(BodyStatus.OnGround));
             CheckLanding(false);
             Assert.That(bounds.IsHullInside(ship), Is.True);
             Assert.That(Vector2.Distance(bounds.HullCentre(ship), center), Is.GreaterThan(1f));
             Assert.That(Missions().CanFinish, Is.True);
-            em.EventBus.RaiseLocalEvent(console, (object) new FinishSalvageMessage { UiKey = SalvageConsoleUiKey.Expedition });
+            em.EventBus.RaiseLocalEvent(console, (object) new FinishSalvageMessage { Actor = pilot, UiKey = SalvageConsoleUiKey.Expedition });
             Assert.That(Missions().CanFinish, Is.False);
             em.GetComponent<SalvageExpeditionComponent>(surface).EndTime = server.Timing.CurTime;
         });
@@ -599,6 +613,7 @@ public sealed class SalvageExpeditionTest
             !em.EntityExists(surface) && !em.EntityExists(air) && !em.EntityExists(basement) && !em.EntityExists(network));
         await server.WaitAssertion(() =>
         {
+            em.DeleteEntity(pilot);
             Assert.That(Missions().Claimed, Is.False);
             Assert.That(em.GetComponent<TransformComponent>(console).GridUid, Is.EqualTo(ship));
             Assert.That(em.GetComponent<PhysicsComponent>(ship).BodyStatus, Is.EqualTo(BodyStatus.InAir));

@@ -68,6 +68,8 @@ public abstract partial class SharedSalvageSystem : EntitySystem
                 return 20;
             case DifficultyRating.Extreme:
                 return 30;
+            case DifficultyRating.ExtremePlus: // SCM
+                return 35; // SCM
             default:
                 throw new ArgumentOutOfRangeException(nameof(rating), rating, null);
         }
@@ -100,7 +102,10 @@ public abstract partial class SharedSalvageSystem : EntitySystem
         // - Biome
         // - Lighting
         // - Atmos
-        var faction = GetMod<SalvageFactionPrototype>(rand, ref rating);
+        // SCM-start: filter before shuffling so exclusive additions preserve regular mission seeds.
+        var faction = GetMod<SalvageFactionPrototype>(rand, ref rating,
+            f => f.ExtremePlusOnly == (difficulty == DifficultyRating.ExtremePlus));
+        // SCM-end
         var biome = GetMod<SalvageBiomeModPrototype>(rand, ref rating);
         var air = GetBiomeMod<SalvageAirMod>(biome.ID, rand, ref rating);
         var dungeon = GetBiomeMod<SalvageDungeonModPrototype>(biome.ID, rand, ref rating);
@@ -136,6 +141,10 @@ public abstract partial class SharedSalvageSystem : EntitySystem
         // Round the duration to nearest 15 seconds.
         var exactDuration = MathHelper.Lerp(time.MinDuration, time.MaxDuration, SeededRandom.NextFloat(rand)); // SCM
         exactDuration = MathF.Round(exactDuration / 15f) * 15f;
+        // SCM-start
+        if (difficulty == DifficultyRating.ExtremePlus)
+            exactDuration = MathF.Min(exactDuration, 30f * 60f);
+        // SCM-end
         var duration = TimeSpan.FromSeconds(exactDuration);
 
         if (!time.Hidden && time.Description != string.Empty)
@@ -166,9 +175,12 @@ public abstract partial class SharedSalvageSystem : EntitySystem
         throw new InvalidOperationException();
     }
 
-    public T GetMod<T>(System.Random rand, ref float rating) where T : class, IPrototype, ISalvageMod
+    public T GetMod<T>(System.Random rand, ref float rating, Func<T, bool>? filter = null) where T : class, IPrototype, ISalvageMod // SCM
     {
-        var mods = _proto.EnumeratePrototypes<T>().ToList();
+        // SCM-start
+        var available = _proto.EnumeratePrototypes<T>();
+        var mods = (filter == null ? available : available.Where(filter)).ToList();
+        // SCM-end
         mods.Sort((x, y) => string.Compare(x.ID, y.ID, StringComparison.Ordinal));
         SeededRandom.Shuffle(rand, mods); // SCM
 
@@ -221,6 +233,8 @@ public abstract partial class SharedSalvageSystem : EntitySystem
                 return new string[] { t3 }; // Frontier - Update tiers
             case DifficultyRating.Hazardous:
                 return new string[] { t4 }; // Frontier - Update tiers
+            case DifficultyRating.ExtremePlus: // SCM
+                return ["SCMExpeditionRewardExtremePlus"]; // SCM
             case DifficultyRating.Extreme:
                 return new string[] { t5 }; // Frontier - Update tiers
             default:
@@ -256,4 +270,5 @@ public enum DifficultyRating : byte
     Moderate,
     Hazardous,
     Extreme,
+    ExtremePlus, // SCM
 }

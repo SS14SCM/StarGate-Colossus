@@ -163,6 +163,9 @@
       - SyringeBluespace
       - PlantBagOfHolding
       - PlantAnalyzer
+      - SCMLocalPlantSelector # SCM
+      - SCMGrinderCryostasisModule # SCM
+      - SCMThermoaloeStarterCultureRecipe # SCM
       - JanicartFlatpack
       - FireExtinguisherBluespace # DeltaV # Uncommented by SCM
 

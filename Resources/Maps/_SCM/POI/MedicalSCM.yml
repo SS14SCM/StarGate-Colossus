@@ -25936,6 +25936,10 @@ entities:
     - type: AccessReader
       access:
       - - ChiefMedicalOfficer
+    # SCM-start
+    - type: VendingMachine
+      pack: SCMMedicalCenterPTechInventory
+    # SCM-end
 - proto: ObjectWeaponsMeleeLiliacBouquet
   entities:
   - uid: 5166

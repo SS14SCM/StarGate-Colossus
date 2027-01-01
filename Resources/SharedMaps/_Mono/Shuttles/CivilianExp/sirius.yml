@@ -2192,8 +2192,6 @@ entities:
       powerLoad: 5
     - type: Battery
       startingCharge: 0
-- proto: ComputerSalvageExpedition
-  entities:
   - uid: 300
     components:
     - type: Transform

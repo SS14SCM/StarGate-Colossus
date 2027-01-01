@@ -107,6 +107,8 @@
   packetPrototype: CoffeeSeeds
   productPrototypes:
     - FoodCoffee
+  mutationPrototypes: # SCM
+    - SCMHyperzineCoffeePlants
   lifespan: 25
   maturation: 9
   production: 1

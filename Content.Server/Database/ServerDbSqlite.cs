@@ -41,26 +41,23 @@ namespace Content.Server.Database
         {
             _options = options;
 
-            var prefsCtx = new SqliteServerDbContext(options());
+            var migrationOptions = options(); // SCM
 
             // When inMemory we re-use the same connection, so we can't have any concurrency.
             var concurrency = inMemory ? 1 : cfg.GetCVar(CCVars.DatabaseSqliteConcurrency);
             _prefsSemaphore = new ConcurrencySemaphore(concurrency, synchronous);
 
+            // SCM-start
             if (synchronous)
             {
-                prefsCtx.Database.Migrate();
+                SCMSqliteMigrations.Apply(migrationOptions);
                 _dbReadyTask = Task.CompletedTask;
-                prefsCtx.Dispose();
             }
             else
             {
-                _dbReadyTask = Task.Run(() =>
-                {
-                    prefsCtx.Database.Migrate();
-                    prefsCtx.Dispose();
-                });
+                _dbReadyTask = Task.Run(() => SCMSqliteMigrations.Apply(migrationOptions));
             }
+            // SCM-end
 
             cfg.OnValueChanged(CCVars.DatabaseSqliteDelay, v => _msDelay = v, true);
         }

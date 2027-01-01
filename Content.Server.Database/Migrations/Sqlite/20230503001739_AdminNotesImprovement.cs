@@ -11,6 +11,18 @@ namespace Content.Server.Database.Migrations.Sqlite
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
         {
+            // SCM-start
+            // Keep legacy notes private and remember which ones were visible before the upgrade.
+            migrationBuilder.Sql("""
+                CREATE TABLE scm_visible_admin_notes
+                    (admin_notes_id INTEGER PRIMARY KEY, created_at TEXT, last_edited_at TEXT);
+                INSERT INTO scm_visible_admin_notes
+                SELECT admin_notes_id, created_at, last_edited_at
+                FROM admin_notes WHERE shown_to_player = 1;
+                UPDATE admin_notes SET shown_to_player = 1 WHERE shown_to_player = 0;
+                """);
+            // SCM-end
+
             migrationBuilder.DropForeignKey(
                 name: "FK_admin_notes_player_created_by_id",
                 table: "admin_notes");
@@ -59,13 +71,6 @@ namespace Content.Server.Database.Migrations.Sqlite
                 name: "shown_to_player",
                 table: "admin_notes",
                 newName: "secret");
-
-            migrationBuilder.UpdateData(
-                table: "admin_notes",
-                keyColumn: "secret",
-                keyValue: false,
-                column: "secret",
-                value: true);
 
             migrationBuilder.AddColumn<bool>(
                 name: "hidden",
@@ -468,6 +473,20 @@ namespace Content.Server.Database.Migrations.Sqlite
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
+            // SCM-start
+            // Older installations have no snapshot. Keep unknown or edited notes hidden.
+            migrationBuilder.Sql("""
+                CREATE TABLE IF NOT EXISTS scm_visible_admin_notes
+                    (admin_notes_id INTEGER PRIMARY KEY, created_at TEXT, last_edited_at TEXT);
+                UPDATE admin_notes SET secret = EXISTS (
+                    SELECT 1 FROM scm_visible_admin_notes v
+                    WHERE v.admin_notes_id = admin_notes.admin_notes_id
+                      AND v.created_at = admin_notes.created_at AND v.last_edited_at IS admin_notes.last_edited_at
+                );
+                DROP TABLE scm_visible_admin_notes;
+                """);
+            // SCM-end
+
             migrationBuilder.DropForeignKey(
                 name: "FK_admin_notes_player_created_by_id",
                 table: "admin_notes");
@@ -630,13 +649,6 @@ namespace Content.Server.Database.Migrations.Sqlite
                 name: "secret",
                 table: "admin_notes",
                 newName: "shown_to_player");
-
-            migrationBuilder.UpdateData(
-                table: "admin_notes",
-                keyColumn: "shown_to_player",
-                keyValue: true,
-                column: "shown_to_player",
-                value: false);
 
             migrationBuilder.AlterColumn<Guid>(
                 name: "player_user_id",

@@ -219,42 +219,6 @@
     - PDVHighComm # SCM
 
 - type: entity
-  id: ComputerShipyardExpedition
-  parent: [BaseStructureDisableToolUse, BaseStructureIndestructible, ComputerShipyard]
-  name: expedition shipyard console
-  description: Used to buy ships outfitted for planetary expeditions
-  components:
-  - type: ActivatableUI
-    key: enum.ShipyardConsoleUiKey.Expedition
-  - type: UserInterface
-    interfaces:
-      enum.ShipyardConsoleUiKey.Expedition:
-       type: ShipyardConsoleBoundUserInterface
-  - type: Sprite
-    sprite: _NF/Structures/Machines/computers.rsi
-    layers:
-    - map: ["computerLayerBody"]
-      sprite: Structures/Machines/computers.rsi # SCM
-      state: computer # SCM
-    - map: ["computerLayerKeyboard"]
-      sprite: Structures/Machines/computers.rsi # SCM
-      state: generic_keyboard # SCM
-    - map: ["computerLayerScreen"]
-      state: shipyard_expedition # Mono
-    - map: ["computerLayerKeys"]
-      state: telesci_key # Mono
-  # - type: CompanyAccessReader # SCM delete
-  #   requiredCompanies:
-  #   - TSF
-  #   - PDV
-  #   inverted: true
-  - type: CompanyAccessReader
-    requiredCompanies:
-    - TSF
-    - TSFHighComm # SCM
-    inverted: true
-
-- type: entity
   id: ComputerShipyardScrap
   parent: [BaseStructureDisableToolUse, BaseStructureIndestructible, ComputerShipyard]
   name: scrapyard console

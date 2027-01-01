@@ -7,7 +7,7 @@
   description: Known design, rewamped means, Judiclarry is just a destiny itself... what left of it.
   price: 93000
   category: Medium
-  group: Expedition
+  group: Shipyard # SCM
   shuttlePath: /SharedMaps/_SCM/Shuttles/Expedition/Judiclarry.yml
   guidebookPage: null
   class:

@@ -6,6 +6,7 @@ light_mode unshaded;
 #include "/Textures/_FarHorizons/Shaders/StarSystem/planet_atmosphere.swsl"
 #include "/Textures/_FarHorizons/Shaders/StarSystem/planet_liquids.swsl" 
 
+uniform highp float surveyLongitude; // SCM
 uniform highp float plotPixelWidth; // SCM
 
 // Custom data
@@ -28,7 +29,7 @@ highp vec2 getTerrainUV(highp vec2 sphereCoord) {
     highp float s = sin(rotationAngle);
     highp vec2 surfaceCoord = mat2(c, -s, s, c) * sphereCoord;
 
-    highp float longitude = atan(surfaceCoord.x, max(z, 0.001)); 
+    highp float longitude = atan(surfaceCoord.x, max(z, 0.001)) + surveyLongitude; // SCM
     highp float latitude = asin(clamp(surfaceCoord.y, -0.999, 0.999));
 
     highp float pitchScale = 1.0 + sin(axialPitch) * 0.8;

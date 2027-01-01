@@ -1,4 +1,4 @@
-salvage-expedition-structure-examine = This is a [color=#B02E26]destruction[/color] objective
+﻿salvage-expedition-structure-examine = This is a [color=#B02E26]destruction[/color] objective
 salvage-expedition-structure-remaining = {$count ->
     [one] {$count} structure remaining.
     *[other] {$count} structures remaining.
@@ -7,7 +7,16 @@ salvage-expedition-structure-remaining = {$count ->
 # Frontier: megafauna<targets (syndies and robots are not megafauna)
 salvage-expedition-megafauna-remaining = {$count} targets remaining.
 
-salvage-expedition-window-title = Salvage expeditions
+salvage-expedition-window-title = Planetary expeditions
+scm-expedition-orbit = Orbital survey
+scm-expedition-schematic = Drag to rotate • Approximate sites
+scm-expedition-overview = All sites
+scm-expedition-areas = Landing sites
+scm-expedition-site = Site { $id }
+scm-expedition-select = Select a landing site
+scm-expedition-normal = Standard conditions
+scm-expedition-empty = No missions available
+scm-expedition-depart = Accept and depart
 salvage-expedition-window-difficulty = Difficulty:
 salvage-expedition-window-details = Details:
 salvage-expedition-window-hostiles = Hostiles:
@@ -18,7 +27,8 @@ salvage-expedition-window-rewards = Rewards:
 salvage-expedition-window-claimed = Claimed
 salvage-expedition-window-claim = Claim
 
-salvage-expedition-window-next = Next offer
+salvage-expedition-window-next = Offers refresh in
+scm-expedition-recharging = FTL recharging
 
 # Frontier: Expedition descriptions
 salvage-expedition-desc-mining = Collect resources inside the area.
@@ -39,6 +49,7 @@ salvage-expedition-difficulty-Minor = Minor
 salvage-expedition-difficulty-Moderate = Moderate
 salvage-expedition-difficulty-Hazardous = Hazardous
 salvage-expedition-difficulty-Extreme = Extreme
+salvage-expedition-difficulty-ExtremePlus = Extreme+
 
 # Runner
 salvage-expedition-not-all-present = Not all salvagers are aboard the shuttle!
@@ -82,3 +93,26 @@ salvage-dungeon-mod-experiment = Experiment Site
 # Frontier: Haunted<Haunted Cave
 salvage-dungeon-mod-haunted = Haunted Cave
 salvage-dungeon-mod-mineshaft = Mineshaft
+
+scm-rescue-title = Expedition rescue
+scm-rescue-empty = No active expeditions
+scm-rescue-unknown = Crew status unknown
+scm-rescue-summary = Conscious { $alive } of { $total }
+scm-rescue-crew = Critical { $critical } · Dead { $dead } · No signal { $missing }
+scm-rescue-time = Evacuation in { $time }
+scm-rescue-return = The medical shuttle can return to the sector with everyone aboard while the expedition continues. Otherwise it returns automatically when the expedition ends.
+scm-rescue-evacuate = Return to sector
+scm-rescue-evacuated = Evacuated { $count }
+scm-rescue-leaving = Medical shuttle { $ship } is preparing to return to the sector. The expedition continues.
+scm-rescue-return-failed = Unable to start evacuation. Try again.
+scm-rescue-assigned = Rescue assigned
+scm-rescue-late = Insufficient time
+scm-rescue-launch = Launch rescue
+scm-rescue-incoming = Medical ship { $ship } is on its way.
+scm-rescue-unavailable = Rescue unavailable. Check expedition status and landing clearance.
+scm-rescue-en-route = Wait for the rescue ship to arrive.
+scm-rescue-all = All planets
+scm-rescue-far = Out of range
+scm-rescue-approach = Move within 2,000 m of { $planet } to launch a rescue.
+scm-rescue-biocode = Only medical center and Colossus personnel pass the rescue flight biometric check.
+scm-rescue-passenger = Launch cancelled. Biometric check failed for { $name }.

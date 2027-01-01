@@ -28,7 +28,7 @@
   minPlayers: 0
   stations:
     Caracara:
-      stationProto: StandardFrontierExpeditionVessel # SCM: StandardFrontierVessel > StandardFrontierExpeditionVessel, expeditions with a bought console
+      stationProto: StandardFrontierVessel # SCM
       components:
         - type: StationNameSetup
           mapNameTemplate: 'Caracara CIV{1}'

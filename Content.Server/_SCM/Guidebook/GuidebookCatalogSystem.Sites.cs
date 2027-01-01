@@ -9,7 +9,7 @@ namespace Content.Server._SCM.Guidebook;
 public sealed partial class GuidebookCatalogSystem
 {
     private static readonly HashSet<string> SiteFacilities = new()
-    { "ShipyardConsole", "Store", "Lathe", "ResearchConsole", "CloningConsole", "BankATM", "CargoBountyConsole", "CargoOrderConsole", "MaterialReclaimer", "ReagentDispenser", "SalvageExpeditionConsole", "MedicalScanner", "VendingMachine" };
+    { "ShipyardConsole", "Store", "Lathe", "ResearchConsole", "CloningConsole", "BankATM", "CargoBountyConsole", "CargoOrderConsole", "MaterialReclaimer", "ReagentDispenser", "MedicalScanner", "VendingMachine" };
     private GuidebookSiteEntry ReadSite(string name, string path, bool hidden, MappingDataNode data)
     {
         var site = new GuidebookSiteEntry { Name = name, MapPath = path, Hidden = hidden };

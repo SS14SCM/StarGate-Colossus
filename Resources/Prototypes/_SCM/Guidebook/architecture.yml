@@ -46,6 +46,24 @@
   - MobsExpeditionGuideSilicons
   - MobsExpeditionGuideSyndicate
   - MobsExpeditionGuideXenos
+  # SCM-start
+  - SCMExpeditionVoidTSF
+  - SCMExpeditionVoidPDV
+  # SCM-end
+
+# SCM-start
+- type: guideEntry
+  id: SCMExpeditionVoidTSF
+  name: guide-entry-expedition-void-tsf
+  text: /ServerInfo/_SCM/Guidebook/Activities/Expeditions/Fauna/void_tsf.xml
+  priority: 120
+
+- type: guideEntry
+  id: SCMExpeditionVoidPDV
+  name: guide-entry-expedition-void-pdv
+  text: /ServerInfo/_SCM/Guidebook/Activities/Expeditions/Fauna/void_pdv.xml
+  priority: 130
+# SCM-end
 
 - type: guideEntry
   id: ColossusExpeditionsHub

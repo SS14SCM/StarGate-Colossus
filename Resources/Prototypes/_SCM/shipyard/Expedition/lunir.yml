@@ -5,7 +5,7 @@
   description: vessel-lunir-desc
   price: 175000 # SCM: 138000 > 138500 > 175000, capital walls, appraised at ~119557
   category: Medium
-  group: Expedition
+  group: Shipyard # SCM
   shuttlePath: /SharedMaps/_SCM/Shuttles/Expedition/lunir.yml
   guidebookPage: null
   class:

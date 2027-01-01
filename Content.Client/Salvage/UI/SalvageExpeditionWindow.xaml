@@ -1,26 +1,48 @@
 <controls:FancyWindow xmlns="https://spacestation14.io"
                       xmlns:controls="clr-namespace:Content.Client.UserInterface.Controls"
                       Title="{Loc 'salvage-expedition-window-title'}"
-                      MinSize="800 360">
-    <BoxContainer Orientation="Vertical">
-        <BoxContainer Orientation="Horizontal">
-            <Label Name="NextOfferLabel"
-                   Text="{Loc 'salvage-expedition-window-next'}"
-                   Margin="5"></Label>
-            <ProgressBar Name="NextOfferBar"
-                         HorizontalExpand="True"
-                         MinValue="0"
-                         MaxValue="1"
-                         SetHeight="25"/>
-            <Label Name="NextOfferText" Text="0.00"
-                   Margin="5"/>
+                      MinSize="940 550"> <!-- SCM -->
+    <!-- SCM-start -->
+    <BoxContainer Orientation="Vertical" SeparationOverride="6" Margin="6">
+        <BoxContainer SeparationOverride="10">
+            <Label Name="PlanetName" StyleClasses="SCMConsoleHeaderLabel" HorizontalExpand="True"/>
+            <Label Name="NextOfferLabel" StyleClasses="SCMConsoleCaption" Text="{Loc 'salvage-expedition-window-next'}"/>
+            <ProgressBar Name="NextOfferBar" MinValue="0" MaxValue="1" SetWidth="128" SetHeight="8" VerticalAlignment="Center"/>
+            <Label Name="NextOfferText" StyleClasses="SCMConsoleValue"/>
         </BoxContainer>
-        <controls:HLine Color="#404040" Thickness="2" Margin="0 5 0 5"/>
-        <BoxContainer Name="Container"
-                      Orientation="Horizontal"
-                      Margin="5 0 5 0"/>
-        <Button Name="Finish"
-                Text="{Loc 'salvage-expedition-window-finish'}"
-                HorizontalAlignment="Right"/>
+        <BoxContainer VerticalExpand="True" SeparationOverride="6">
+            <PanelContainer Name="GlobePanel" StyleClasses="SCMConsoleInset" SetWidth="312">
+                <BoxContainer Orientation="Vertical" Margin="6">
+                    <Label Text="{Loc 'scm-expedition-orbit'}" StyleClasses="SCMConsoleCaption" HorizontalAlignment="Center"/>
+                    <BoxContainer Name="Globe" VerticalExpand="True" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    <BoxContainer SeparationOverride="4">
+                        <Button Name="SpinLeft" Text="◀" SetWidth="40" StyleClasses="SCMConsoleThin"/>
+                        <Button Name="ResetGlobe" Text="{Loc 'scm-expedition-overview'}" HorizontalExpand="True" StyleClasses="SCMConsoleStick"/>
+                        <Button Name="SpinRight" Text="▶" SetWidth="40" StyleClasses="SCMConsoleThin"/>
+                    </BoxContainer>
+                    <Label Text="{Loc 'scm-expedition-schematic'}" StyleClasses="SCMConsoleCaption" HorizontalAlignment="Center"/>
+                </BoxContainer>
+            </PanelContainer>
+            <PanelContainer StyleClasses="SCMConsoleSection" SetWidth="270">
+                <BoxContainer Orientation="Vertical" Margin="4" SeparationOverride="5">
+                    <Label Name="ListTitle" Text="{Loc 'scm-expedition-areas'}" StyleClasses="SCMConsoleCaption"/>
+                    <ScrollContainer HScrollEnabled="False" VerticalExpand="True">
+                        <BoxContainer Name="Sites" Orientation="Vertical" SeparationOverride="2" HorizontalExpand="True"/>
+                    </ScrollContainer>
+                </BoxContainer>
+            </PanelContainer>
+            <PanelContainer StyleClasses="SCMConsoleInset" HorizontalExpand="True">
+                <BoxContainer Orientation="Vertical" Margin="10" SeparationOverride="6">
+                    <Label Name="SiteTitle" StyleClasses="SCMConsoleHeaderLabel"/>
+                    <ScrollContainer HScrollEnabled="False" VerticalExpand="True">
+                        <BoxContainer Name="Report" Orientation="Vertical" HorizontalExpand="True" SeparationOverride="3"/>
+                    </ScrollContainer>
+                    <Button Name="Launch" StyleClasses="SCMConsoleStick" MinHeight="38" Text="{Loc 'salvage-expedition-window-claim'}"/>
+                    <Button Name="ReturnMedical" Visible="False" StyleClasses="SCMConsoleStick" MinHeight="38" Text="{Loc 'scm-rescue-evacuate'}"/>
+                    <Button Name="Finish" StyleClasses="SCMConsoleStick" MinHeight="38" Text="{Loc 'salvage-expedition-window-finish'}"/>
+                </BoxContainer>
+            </PanelContainer>
+        </BoxContainer>
     </BoxContainer>
+    <!-- SCM-end -->
 </controls:FancyWindow>

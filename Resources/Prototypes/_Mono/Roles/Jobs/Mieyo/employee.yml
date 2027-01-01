@@ -42,8 +42,10 @@
   - !type:AddLanguageSpecial
     languagesSpoken:
     - Nekomimetic
+    - SCMMieyo # SCM
     languagesUnderstood:
     - Nekomimetic
+    - SCMMieyo # SCM
 
 - type: startingGear
   id: MMCEmployeeGear

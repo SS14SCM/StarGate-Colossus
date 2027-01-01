@@ -81,6 +81,13 @@
       whitelist:
         tags:
         - MonoGripErebusRailmount
+    # SCM-start
+    - name: es-gun-attachments-slot-name-optic
+      containerId: attachment_optic
+      whitelist:
+        tags:
+        - MonoOpticErebusRailmount
+    # SCM-end
   - type: ActivatableUI
     key: enum.ESAttachableGunUiKey.Key
     verbOnly: true
@@ -206,6 +213,13 @@
       whitelist:
         tags:
         - MonoGripErebusRailmount
+    # SCM-start
+    - name: es-gun-attachments-slot-name-optic
+      containerId: attachment_optic
+      whitelist:
+        tags:
+        - MonoOpticErebusRailmount
+    # SCM-end
   - type: ActivatableUI
     key: enum.ESAttachableGunUiKey.Key
     verbOnly: true

@@ -30,7 +30,7 @@
   minPlayers: 0
   stations:
     Zeros:
-      stationProto: StandardFrontierExpeditionVessel # SCM: StandardFrontierVessel > StandardFrontierExpeditionVessel, expeditions with a bought console
+      stationProto: StandardFrontierVessel # SCM
       components:
         - type: StationNameSetup
           mapNameTemplate: 'Zeros CIV{1}'

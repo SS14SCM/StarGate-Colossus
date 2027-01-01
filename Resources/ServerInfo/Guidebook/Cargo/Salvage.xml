@@ -148,21 +148,13 @@
 
   While your starting equipment is all you need to do your job at a basic level, advanced gear makes your work far easier, and gives you the equipment necessary to let you tackle the dreaded [color=red]Mining Asteroid[/color]
 
-  ### Консоль экспедиций утилизации
+  ### Выбор экспедиции
 
   <Box>
-    <GuideEntityEmbed Entity="ComputerSalvageExpedition"/>
+    <GuideEntityEmbed Entity="ComputerShuttle"/>
   </Box>
 
-  Сначала на [color=cyan]консоле экспедиций утилизации[/color] выберите миссию. Каждые 30 секунд список обновляется и показывает [color=yellow]сложность[/color] и [color=yellow]типы врагов[/color].
-
-  Взвесьте варианты и выберите экспедицию под нужды станции и возможности экипажа.
-
-  После взятия миссии будет выдан [color=cyan]диск координат[/color], который нужно вставить в [color=cyan]консоль шаттла[/color].
-
-  В консоли включите [color=yellow]режим карты[/color], нажмите «[color=yellow]Scan for Nearby Objects[/color]», затем в выпадающем меню слева выберите [color=yellow]нужную планету[/color]. Включите [color=yellow]FTL[/color], кликните по [color=yellow]планете на карте[/color] — начнётся FTL‑прыжок.
-
-  На планете у вас будет [bold]11 минут[/bold] на [color=cyan]добычу[/color] и [color=cyan]зачистку комплекса[/color].
+  Подлетите на шаттле к любой планете, кроме Верды, на расстояние до 2 000 м от центра. В навигации пилота нажмите [color=cyan]«Экспедиции»[/color] с названием планеты. Сравните условия и время заданий. После принятия задания шаттл автоматически прыгнет к цели.
 
   - [color=cyan]Добыча в экспедиции[/color]: даёт широкий набор ресурсов, но повышает риск заблудиться и столкнуться с угрозами среды и противниками.
 

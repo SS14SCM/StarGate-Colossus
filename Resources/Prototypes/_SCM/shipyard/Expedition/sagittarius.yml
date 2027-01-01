@@ -7,7 +7,7 @@
   description: vessel-sagittarius-desc # SCM-locale
   price: 116000 # appraised at ~100522
   category: Large
-  group: Expedition
+  group: Shipyard # SCM
   shuttlePath: /SharedMaps/_SCM/Shuttles/Expedition/sagittarius.yml
   guidebookPage: null
   class:

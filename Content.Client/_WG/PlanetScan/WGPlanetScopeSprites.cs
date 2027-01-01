@@ -67,8 +67,8 @@ public sealed class WGPlanetScopeSprites
         handle.UseShader(null);
     }
 
-    private void DrawBody(DrawingHandleScreen handle, PlanetarySystem system, Planet planet, Vector2 centre, float radius,
-        Vector2 star, UIBox2 bounds, float turn) // SCM: + turn
+    internal void DrawBody(DrawingHandleScreen handle, PlanetarySystem system, Planet planet, Vector2 centre, float radius,
+        Vector2 star, UIBox2 bounds, float turn, float? longitude = null) // SCM
     {
         var reach = planet.Rings is { } rings ? MathF.Max(AtmosphereReach, rings.RadiusOuter + RingMargin) : AtmosphereReach;
         var half = radius * reach;
@@ -100,6 +100,12 @@ public sealed class WGPlanetScopeSprites
         shader.SetParameter("viewportMin", planet.Position - new Vector2(reach));
         shader.SetParameter("viewportSize", new Vector2(reach * 2f));
         // SCM-start
+        if (longitude is { } angle && planet.Shader is "RockyPlanet" or "IceGiant")
+        {
+            shader.SetParameter("rotationAngle", 0f);
+            shader.SetParameter("rotationSpeed", 0f);
+            shader.SetParameter("surveyLongitude", angle);
+        }
         if (planet.Shader == "RockyPlanet")
             shader.SetParameter("plotPixelWidth", 1f / MathF.Max(radius, 0.0001f));
         // SCM-end

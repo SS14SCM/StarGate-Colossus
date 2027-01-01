@@ -736,3 +736,14 @@ VoreTableRackGlamour: TableRackGlamour
 VoreTableRackSteel: TableRackSteel
 VoreTableRackWood: TableRackWood
 # SCM end
+
+# SCM-start
+ComputerShipyardExpedition: ComputerShipyard
+ComputerTabletopShipyardExpedition: ComputerTabletopShipyard
+ComputerSalvageExpedition: ComputerRadar
+ComputerSalvageExpeditionDebug: ComputerRadar
+ComputerTabletopSalvageExpedition: ComputerTabletopRadar
+SalvageExpeditionsComputerCircuitboard: RadarConsoleCircuitboard
+ComputerSalvageExpeditionFlatpack: null
+ExpeditionsCircuitboardStealObjective: null
+# SCM-end

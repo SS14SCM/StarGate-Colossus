@@ -205,7 +205,7 @@ public sealed class GuideHub : BoxContainer, IDocumentTag
         ["SCMContraband"] = "ContrabandPallet",
         ["SCMDroneLoot"] = "ClothingBackpackDroneLootT1",
         ["ColossusCommodities"] = "OxygenCanister",
-        ["Expeditions"] = "ComputerSalvageExpedition",
+        ["Expeditions"] = "ComputerShuttle", // SCM
         ["ColossusExpeditionEnemies"] = "MobCarp",
         ["MobsExpeditionGuideAberrantFlesh"] = "MobFleshJaredExpeditions",
         ["MobsExpeditionGuideArgocytes"] = "MobArgocyteSkitterExpeditions",
@@ -218,6 +218,10 @@ public sealed class GuideHub : BoxContainer, IDocumentTag
         ["MobsExpeditionGuideSilicons"] = "MobRogueSiliconScrap",
         ["MobsExpeditionGuideSyndicate"] = "MobSyndicateNavalDeckhandA",
         ["MobsExpeditionGuideXenos"] = "MobXenoDrone",
+        // SCM-start
+        ["SCMExpeditionVoidTSF"] = "MobVoidBaseTSFD",
+        ["SCMExpeditionVoidPDV"] = "MobVoidBasePDVC",
+        // SCM-end
         ["ColossusGasTritium"] = "TritiumCanister",
         ["ColossusGasFrezon"] = "FrezonCanister",
         ["ColossusGasBZ"] = "BZCanister",

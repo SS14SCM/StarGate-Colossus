@@ -16,7 +16,7 @@ using Content.Shared.Wieldable;
 using Robust.Shared.Containers;
 using Robust.Shared.Serialization.Manager; // Mono
 using Robust.Shared.Timing; // Mono
-using Robust.Shared.Utility;
+using Robust.Shared.Audio.Systems; // SCM
 
 namespace Content.Shared._ES.Weapons.Ranged.Attachments;
 
@@ -32,6 +32,13 @@ public abstract partial class ESSharedGunAttachmentsSystem : EntitySystem
     [Dependency] private SharedWieldableSystem _wield = default!; // Mono
     [Dependency] private GunAimToggleSystem _aimToggle = default!; // SCM
 
+    // SCM-start
+    [Dependency] private SharedUserInterfaceSystem _ui = default!;
+    [Dependency] private SharedInteractionSystem _interaction = default!;
+    [Dependency] private ItemSlotsSystem _slots = default!;
+    [Dependency] private SharedAudioSystem _audio = default!;
+    // SCM-end
+
     private EntityQuery<ESGunAttachmentComponent> _attachmentQuery;
 
     /// <inheritdoc/>
@@ -44,7 +51,11 @@ public abstract partial class ESSharedGunAttachmentsSystem : EntitySystem
         SubscribeLocalEvent<ESAttachableGunComponent, InteractUsingEvent>(OnAfterInteract, before: [typeof(ItemSlotsSystem)]);
         SubscribeLocalEvent<ESAttachableGunComponent, ExaminedEvent>(OnExamined);
 
-        SubscribeAllEvent<ESAttachableGunModifySlotEvent>(OnAttachableGunModifySlots);
+        // SCM-start
+        SubscribeLocalEvent<ESAttachableGunComponent, ESAttachableGunModifySlotEvent>(OnAttachableGunModifySlots);
+        SubscribeLocalEvent<ESAttachableGunComponent, ItemSlotInsertAttemptEvent>(OnInsertAttempt);
+        SubscribeLocalEvent<ESAttachableGunComponent, ItemSlotEjectAttemptEvent>(OnEjectAttempt);
+        // SCM-end
 
         SubscribeLocalEvent<ESGunSoundAttachmentComponent, GunRefreshModifiersEvent>(OnGunSoundRefreshModifiers);
         SubscribeLocalEvent<ESGunRecoilAttachmentComponent, GunRefreshModifiersEvent>(OnGunRecoilRefreshModifiers); // Mono
@@ -94,15 +105,32 @@ public abstract partial class ESSharedGunAttachmentsSystem : EntitySystem
         }
     }
 
+    // SCM-start
     private void OnAfterInteract(Entity<ESAttachableGunComponent> ent, ref InteractUsingEvent args)
     {
-        if (args.Handled)
+        if (args.Handled || !_attachmentQuery.HasComp(args.Used))
             return;
 
-        if (!TryFindEmptyValidSlot(ent.AsNullable(), args.Used, out var slot))
-            return;
-        args.Handled = TryInsertAttachment(ent.AsNullable(), args.Used, slot.Value);
+        args.Handled = true;
+        if (!_ui.IsUiOpen(ent.Owner, ESAttachableGunUiKey.Key, args.User))
+            _ui.TryOpenUi(ent.Owner, ESAttachableGunUiKey.Key, args.User);
     }
+
+    private void OnInsertAttempt(Entity<ESAttachableGunComponent> ent, ref ItemSlotInsertAttemptEvent args)
+    {
+        if (args.User != null && IsAttachmentSlot(ent, args.Slot))
+            args.Cancelled = true;
+    }
+
+    private void OnEjectAttempt(Entity<ESAttachableGunComponent> ent, ref ItemSlotEjectAttemptEvent args)
+    {
+        if (args.User != null && IsAttachmentSlot(ent, args.Slot))
+            args.Cancelled = true;
+    }
+
+    private static bool IsAttachmentSlot(Entity<ESAttachableGunComponent> gun, ItemSlot slot)
+        => gun.Comp.Slots.Any(s => s.ContainerId == slot.ID);
+    // SCM-end
 
     private void OnExamined(Entity<ESAttachableGunComponent> ent, ref ExaminedEvent args)
     {
@@ -114,27 +142,38 @@ public abstract partial class ESSharedGunAttachmentsSystem : EntitySystem
         args.PushMarkup(Loc.GetString("es-gun-attachment-examine-text", ("attachments", attachmentString)));
     }
 
-    private void OnAttachableGunModifySlots(ESAttachableGunModifySlotEvent msg, EntitySessionEventArgs args)
+    // SCM-start
+    private void OnAttachableGunModifySlots(EntityUid gun, ESAttachableGunComponent component, ESAttachableGunModifySlotEvent msg)
     {
-        if (args.SenderSession.AttachedEntity is not { } user ||
-            !TryGetEntity(msg.Gun, out var gunUid) ||
-            !TryComp<ESAttachableGunComponent>(gunUid, out var gunComp) ||
-            !gunComp.Slots.TryGetValue(msg.SlotIndex, out var slot))
+        var user = msg.Actor;
+        if (msg.UiKey is not ESAttachableGunUiKey.Key ||
+            !_ui.IsUiOpen(gun, ESAttachableGunUiKey.Key, user) ||
+            (uint) msg.SlotIndex >= component.Slots.Count ||
+            !_actionBlocker.CanInteract(user, gun) ||
+            !_interaction.IsAccessible(user, gun) ||
+            !_interaction.InRangeUnobstructed(user, gun))
             return;
 
-        if (!_actionBlocker.CanInteract(user, gunUid))
+        var slot = component.Slots[msg.SlotIndex];
+        if (!_slots.TryGetSlot(gun, slot.ContainerId, out var itemSlot) ||
+            itemSlot.Locked || itemSlot.ContainerSlot is not { } container)
             return;
 
-        if (TryGetAttachment((gunUid.Value, gunComp), slot, out var attachment))
+        // A stale click must never act on a different module.
+        if (msg.Remove)
         {
-            _container.Remove(attachment.Value.Owner, _container.GetContainer(gunUid.Value, slot.ContainerId));
-            _hands.TryPickupAnyHand(user, attachment.Value);
+            if (itemSlot.Item is { } installed && GetNetEntity(installed) == msg.Module &&
+                _attachmentQuery.HasComp(installed) && _hands.TryPickupAnyHand(user, installed))
+                _audio.PlayPredicted(itemSlot.EjectSound, gun, null);
         }
-        else if (_hands.TryGetActiveItem(user, out var held))
+        else if (!itemSlot.HasItem && _hands.GetActiveItem(user) is { } held &&
+                 GetNetEntity(held) == msg.Module && IsAttachmentValid(held, slot) &&
+                 _hands.TryDropIntoContainer(user, held, container))
         {
-            TryInsertAttachment((gunUid.Value, gunComp), held.Value, slot);
+            _audio.PlayPredicted(itemSlot.InsertSound, gun, null);
         }
     }
+    // SCM-end
 
     private void OnGunSoundRefreshModifiers(Entity<ESGunSoundAttachmentComponent> ent, ref GunRefreshModifiersEvent args)
     {
@@ -193,53 +232,6 @@ public abstract partial class ESSharedGunAttachmentsSystem : EntitySystem
         return _entityWhitelist.IsWhitelistPass(slot.Whitelist, ent);
     }
 
-    public bool TryFindEmptyValidSlot(Entity<ESAttachableGunComponent?> gun,
-        Entity<ESGunAttachmentComponent?> attachment,
-        [NotNullWhen(true)] out ESGunAttachmentSlot? outSlot)
-    {
-        outSlot = null;
-        if (!Resolve(gun, ref gun.Comp) ||
-            !Resolve(attachment, ref attachment.Comp, false))
-            return false;
-
-        foreach (var slot in gun.Comp.Slots)
-        {
-            // Slot is filled, can't be used.
-            if (HasAttachment((gun, gun.Comp), slot))
-                continue;
-
-            if (!IsAttachmentValid(attachment, slot))
-                continue;
-            outSlot = slot;
-            break;
-        }
-
-        return outSlot != null;
-    }
-
-    public bool TryInsertAttachment(Entity<ESAttachableGunComponent?> gun, Entity<ESGunAttachmentComponent?> attachment, ESGunAttachmentSlot slot)
-    {
-        if (!Resolve(gun, ref gun.Comp) ||
-            !Resolve(attachment, ref attachment.Comp, false))
-            return false;
-
-        if (HasAttachment((gun, gun.Comp), slot) || !IsAttachmentValid(attachment, slot))
-            return false;
-
-        InsertAttachment(gun, attachment, slot);
-        return true;
-    }
-
-    public void InsertAttachment(Entity<ESAttachableGunComponent?> gun, Entity<ESGunAttachmentComponent?> attachment, ESGunAttachmentSlot slot)
-    {
-        if (!Resolve(gun, ref gun.Comp) ||
-            !Resolve(attachment, ref attachment.Comp))
-            return;
-
-        var container = _container.GetContainer(gun, slot.ContainerId);
-        _container.Insert(attachment.Owner, container);
-    }
-
     public IEnumerable<Entity<ESGunAttachmentComponent>> EnumerateAttachments(Entity<ESAttachableGunComponent> ent)
     {
         foreach (var slot in ent.Comp.Slots)
@@ -263,7 +255,7 @@ public abstract partial class ESSharedGunAttachmentsSystem : EntitySystem
     private void OnCompAttachmentUnequip(EntityUid uid, ESGunComponentAttachmentComponent component, EntGotRemovedFromContainerMessage args)
     {
         var target = args.Container.Owner;
-        if (TerminatingOrDeleted(target)) // SCM
+        if (TerminatingOrDeleted(target) || !HasComp<ESAttachableGunComponent>(target)) // SCM
             return;
         EntityManager.RemoveComponents(target, component.Components);
     }

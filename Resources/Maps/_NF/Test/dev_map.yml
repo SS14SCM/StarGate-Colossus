@@ -3767,6 +3767,11 @@ entities:
       parent: 179
 - proto: ComputerShipyard
   entities:
+  - uid: 420
+    components:
+    - type: Transform
+      pos: -1.5,-11.5
+      parent: 179
   - uid: 323
     components:
     - type: Transform
@@ -3778,13 +3783,6 @@ entities:
     components:
     - type: Transform
       pos: -0.5,-11.5
-      parent: 179
-- proto: ComputerShipyardExpedition
-  entities:
-  - uid: 420
-    components:
-    - type: Transform
-      pos: -1.5,-11.5
       parent: 179
 - proto: ComputerShipyardNfsd
   entities:

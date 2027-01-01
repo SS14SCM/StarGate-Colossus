@@ -68,6 +68,10 @@
   - type: UseDelay
     delay: 1
   - type: AntiRottingContainer
+  # SCM-start
+  - type: SCMFoodColdStorage
+    containerId: smart_fridge_inventory
+  # SCM-end
   - type: ResistLocker
   - type: Physics
     bodyType: Static

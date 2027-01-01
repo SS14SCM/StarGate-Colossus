@@ -5,7 +5,7 @@
   description: vessel-comet-desc # SCM-locale
   price: 136000 # appraised at ~118011
   category: Large
-  group: Expedition
+  group: Shipyard # SCM
   shuttlePath: /SharedMaps/_SCM/Shuttles/Expedition/comet.yml
   guidebookPage: null
   class:

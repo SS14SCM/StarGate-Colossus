@@ -101,6 +101,7 @@
                                StyleClasses="SCMConsoleHeaderLabel"
                                HorizontalAlignment="Center"/>
                     </controls:PanelContainer>
+                    <wg:WGOrbitButton Name="WgOrbitButton"/> <!-- SCM -->
                     <controls:PanelContainer StyleClasses="SCMConsoleInset">
                     <!-- SCM: speed readout over the readings -->
                     <controls:BoxContainer Orientation="Vertical">
@@ -234,6 +235,7 @@
 
                     <controls:ScrollContainer HScrollEnabled="False" VerticalExpand="True">
                     <controls:BoxContainer Orientation="Vertical" HorizontalExpand="True" SeparationOverride="5" Margin="0 0 10 0"> <!-- SCM -->
+                    <controls:BoxContainer Name="FlightDetails" Orientation="Vertical" Visible="False"/> <!-- SCM -->
                     <ui:ContactTargetBlock Name="NavTargetBlock" Caption="{controls:Loc 'shuttle-console-target-header'}" EmptyText="{controls:Loc 'shuttle-console-target-none'}"/>
 
                     <!-- SCM-start -->
@@ -309,8 +311,6 @@
                                 <controls:Label Text="{controls:Loc 'shuttle-console-iff-search'}" StyleClasses="SCMConsoleCaption"/>
                                 <controls:LineEdit Name="IffSearchCriteria" Access="Public" HorizontalExpand="True" StyleClasses="SCMConsoleInput"/>
                             </controls:BoxContainer>
-                            <!-- WOLFGATE(Planets): enter/leave planet orbit, which needs no FTL drive (xmlns:wg above). -->
-                            <wg:WGOrbitButton Name="WgOrbitButton"/>
                         </controls:BoxContainer>
                     </ui:ConsoleFold>
                     <ui:ConsoleFold Name="PortsFold" FoldKey="nav-ports" Title="{controls:Loc 'shuttle-console-network-ports'}">

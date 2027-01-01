@@ -43,6 +43,7 @@ botany-ui-tray-plant-dead = В лотке [color=crimson]погибшее рас
 botany-ui-section-conditions = Нужные условия
 botany-ui-condition-range = {$minimum} - {$maximum} {$unit}
 botany-ui-condition-maximum = не выше {$maximum} {$unit}
+botany-ui-condition-light-unused = Не учитывается
 botany-ui-condition-usage = {$amount} ед. за цикл
 
 botany-ui-section-consumed-gases = Потребляемые газы

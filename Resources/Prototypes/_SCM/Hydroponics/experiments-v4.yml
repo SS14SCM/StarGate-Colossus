@@ -1,0 +1,89 @@
+# Directed experiments, exact Lagoon RC73 conditions on target native seed IDs.
+- type: scmPlantExperiment
+  id: SCMHyperzineCoffee
+  source: coffee
+  target: SCMHyperzineCoffeePlants
+  kind: Hyperzine
+  threshold: 400
+  secondaryThreshold: 0.5
+  durationSeconds: 180
+
+- type: scmPlantExperiment
+  id: SCMBloodTomato
+  source: tomato
+  target: bloodTomato
+  kind: Blood
+  threshold: 5
+  durationSeconds: 300
+  quantity: 100
+
+- type: scmPlantExperiment
+  id: SCMPoisonNettle
+  source: deathNettle
+  target: SCMPoisonDeathNettlePlants
+  kind: Toxin
+  threshold: 90
+  durationSeconds: 180
+
+- type: scmPlantExperiment
+  id: SCMDeusRecovery
+  source: ambrosiaVulgaris
+  target: ambrosiaDeus
+  kind: Recovery
+  threshold: 0.2
+  secondaryThreshold: 0.9
+  quantity: 3
+
+- type: scmPlantExperiment
+  id: SCMMimana
+  source: banana
+  target: mimana
+  kind: Nothing
+  quantity: 100
+
+- type: scmPlantExperiment
+  id: SCMBumanCross
+  source: banana
+  target: SCMBumanPlants
+  kind: Cross
+  pollen: mimana
+
+- type: scmPlantExperiment
+  id: SCMKillerTomato
+  source: bloodTomato
+  target: killerTomato
+  kind: Pests
+  threshold: 10
+  secondaryThreshold: 8
+  durationSeconds: 300
+
+- type: scmPlantExperiment
+  id: SCMColdChili
+  source: chili
+  target: chilly
+  kind: Cold
+  threshold: 253.15
+  durationSeconds: 120
+
+- type: scmPlantExperiment
+  id: SCMVacuumLily
+  source: lily
+  target: spacemansTrumpet
+  kind: Vacuum
+  threshold: 5
+  durationSeconds: 180
+
+- type: scmPlantExperiment
+  id: SCMFireCotton
+  source: cotton
+  target: pyrotton
+  kind: Fire
+  durationSeconds: 30
+
+# Preserve the already implemented Colossus-specific fire aloe path.
+- type: scmPlantExperiment
+  id: SCMFireAloe
+  source: aloe
+  target: firealoe
+  kind: Fire
+  durationSeconds: 30

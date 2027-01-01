@@ -351,14 +351,6 @@
     color: "#b89f25"
 
 - type: entity
-  id: ComputerSalvageExpeditionDebug
-  parent: ComputerSalvageExpedition
-  suffix: Debug
-  components:
-    - type: SalvageExpeditionConsole
-      debug: true
-
-- type: entity
   parent: [ BaseStructureIndestructible, BaseStructureDisableToolUse, BaseComputer ]
   id: GasSaleConsole
   name: gas sale console

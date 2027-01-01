@@ -2215,17 +2215,15 @@ entities:
       parent: 1
 - proto: ComputerShipyard
   entities:
-  - uid: 1321
-    components:
-    - type: Transform
-      pos: -13.5,-6.5
-      parent: 1
-- proto: ComputerShipyardExpedition
-  entities:
   - uid: 1322
     components:
     - type: Transform
       pos: -12.5,-6.5
+      parent: 1
+  - uid: 1321
+    components:
+    - type: Transform
+      pos: -13.5,-6.5
       parent: 1
 - proto: ConveyorBelt
   entities:

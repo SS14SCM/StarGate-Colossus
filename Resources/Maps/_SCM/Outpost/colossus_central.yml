@@ -26471,28 +26471,6 @@ entities:
       startingCharge: 0
 - proto: ComputerShipyard
   entities:
-  - uid: 3280
-    components:
-    - type: Transform
-      parent: 2
-      rot: 3.141592653589793 rad
-      pos: -9.5,8.5
-    - type: ApcPowerReceiver
-      powerLoad: 5
-    - type: Battery
-      startingCharge: 0
-  - uid: 3281
-    components:
-    - type: Transform
-      parent: 2
-      rot: 3.141592653589793 rad
-      pos: -11.5,8.5
-    - type: ApcPowerReceiver
-      powerLoad: 5
-    - type: Battery
-      startingCharge: 0
-- proto: ComputerShipyardExpedition
-  entities:
   - uid: 3282
     components:
     - type: Transform
@@ -26509,6 +26487,26 @@ entities:
       parent: 2
       rot: 3.141592653589793 rad
       pos: -20.5,8.5
+    - type: ApcPowerReceiver
+      powerLoad: 5
+    - type: Battery
+      startingCharge: 0
+  - uid: 3280
+    components:
+    - type: Transform
+      parent: 2
+      rot: 3.141592653589793 rad
+      pos: -9.5,8.5
+    - type: ApcPowerReceiver
+      powerLoad: 5
+    - type: Battery
+      startingCharge: 0
+  - uid: 3281
+    components:
+    - type: Transform
+      parent: 2
+      rot: 3.141592653589793 rad
+      pos: -11.5,8.5
     - type: ApcPowerReceiver
       powerLoad: 5
     - type: Battery

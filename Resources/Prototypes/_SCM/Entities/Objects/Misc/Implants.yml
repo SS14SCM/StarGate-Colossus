@@ -57,3 +57,25 @@
     - Dead
   - type: Rattle
     radioChannel: "Freeport"
+
+# SCM-start
+- type: entity
+  parent: MedicalTrackingImplant
+  id: SCMMedicalCenterTrackingImplant
+  name: medical center tracking implant
+  description: Reports critical condition and death to the Medical Center in Medical Latin.
+  components:
+  - type: Rattle
+    radioChannel: SCMMedicalCenter
+    language: SCMClinicalLatin
+
+- type: entity
+  parent: MedicalTrackingImplant
+  id: SCMColossusTrackingImplant
+  name: Colossus Central tracking implant
+  description: Reports critical condition and death to Colossus Central in Colossian Standard.
+  components:
+  - type: Rattle
+    radioChannel: Service
+    language: SCMColossian
+# SCM-end

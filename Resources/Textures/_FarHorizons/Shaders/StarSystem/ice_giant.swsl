@@ -5,6 +5,7 @@ light_mode unshaded;
 #include "/Textures/_FarHorizons/Shaders/StarSystem/planet_utils.swsl" // Majority of uniforms come from here
 
 // Custom data
+uniform highp float surveyLongitude; // SCM
 uniform highp float atmosphereDepth;
 uniform highp float cloudScale;
 uniform highp float cloudIntensity;
@@ -44,7 +45,7 @@ void fragment() {
         highp float s = sin(rotationAngle);
         highp vec2 surfaceCoord = mat2(c, -s, s, c) * sphereCoord;
 
-        highp float longitude = atan(surfaceCoord.x, max(z, 0.001)); 
+        highp float longitude = atan(surfaceCoord.x, max(z, 0.001)) + surveyLongitude; // SCM
         
         highp float latitude = asin(clamp(surfaceCoord.y, -0.999, 0.999));
 

@@ -5,7 +5,7 @@
   description: vessel-dovakin-desc
   price: 180000
   category: Large
-  group: Expedition
+  group: Shipyard # SCM
   shuttlePath: /SharedMaps/_SCM/Shuttles/Expedition/dovakin.yml
   guidebookPage: null
   class:

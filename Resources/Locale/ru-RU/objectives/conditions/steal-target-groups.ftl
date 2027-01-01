@@ -29,7 +29,6 @@ steal-target-groups-clothing-headset-alt-medical = накладная гарни
 steal-target-groups-research-and-development-server-machine-circuitboard = плата сервера НИОКР
 steal-target-groups-fire-axe = пожарный топор
 steal-target-groups-ame-part-flatpack = разобранный РЕС
-steal-target-groups-salvage-expeditions-computer-circuitboard = плата компьютера спасательных экспедиций
 steal-target-groups-cargo-shuttle-console-circuitboard = плата консоли грузового шаттла
 steal-target-groups-clothing-eyes-hud-beer = пивные очки
 steal-target-groups-bible = библия

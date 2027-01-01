@@ -1,0 +1,432 @@
+# Full Lagoon specialty crops, using the native Colossus seed model.
+- type: seed
+  id: SCMBumanPlants
+  name: seeds-scm-buman-name
+  noun: seeds-noun-seeds
+  displayName: seeds-scm-buman-name
+  plantRsi: _SCM/Objects/Specific/Hydroponics/explosive_banana.rsi
+  packetPrototype: SCMBumanSeeds
+  productPrototypes: [SCMFoodBuman]
+  harvestRepeat: Repeat
+  lifespan: 50
+  maturation: 6
+  production: 6
+  yield: 2
+  potency: 1
+  idealLight: 9
+  growthStages: 6
+  waterConsumption: 0.6
+  idealHeat: 298
+  chemicals:
+    SCMBumanin:
+      Min: 1
+      Max: 5
+      PotencyDivisor: 20
+      speciesOnly: true
+    BananaHonk:
+      Min: 1
+      Max: 5
+      PotencyDivisor: 20
+      speciesOnly: true
+
+- type: seed
+  id: SCMHyperzineCoffeePlants
+  name: scm-hyperzine-coffee-name
+  noun: seeds-noun-seeds
+  displayName: scm-hyperzine-coffee-name
+  plantRsi: _SCM/Objects/Specific/Hydroponics/hyperzine_coffee.rsi
+  packetPrototype: SCMHyperzineCoffeeSeeds
+  productPrototypes: [SCMFoodHyperzineCoffee]
+  harvestRepeat: Repeat
+  lifespan: 25
+  maturation: 9
+  production: 1
+  yield: 2
+  potency: 5
+  idealLight: 8
+  growthStages: 5
+  waterConsumption: 0.6
+  idealHeat: 293
+  chemicals:
+    Nutriment:
+      Min: 2
+      Max: 8
+      PotencyDivisor: 16
+    Theobromine:
+      Min: 1
+      Max: 4
+      PotencyDivisor: 25
+    Stimulants:
+      Min: 0.5
+      Max: 2
+      PotencyDivisor: 50
+      speciesOnly: true
+
+- type: seed
+  id: SCMPoisonDeathNettlePlants
+  name: scm-poison-death-nettle-name
+  noun: seeds-noun-seeds
+  displayName: scm-poison-death-nettle-name
+  plantRsi: _SCM/Objects/Specific/Hydroponics/poison_death_nettle.rsi
+  packetPrototype: SCMPoisonDeathNettleSeeds
+  productPrototypes: [SCMPoisonDeathNettle]
+  lifespan: 25
+  maturation: 8
+  production: 6
+  yield: 2
+  potency: 20
+  growthStages: 5
+  idealLight: 8
+  waterConsumption: 0.7
+  nutrientConsumption: 0.8
+  idealHeat: 298
+  variantReplaces: [SulfuricAcid, FluorosulfuricAcid] # SCM
+  variantOptions: # SCM
+    MindbreakerToxin:
+      Min: 1
+      Max: 10
+      PotencyDivisor: 10
+    Lipolicide:
+      Min: 1
+      Max: 10
+      PotencyDivisor: 10
+    Nocturine:
+      Min: 1
+      Max: 10
+      PotencyDivisor: 10
+    NorepinephricAcid:
+      Min: 1
+      Max: 10
+      PotencyDivisor: 10
+    TearGas:
+      Min: 1
+      Max: 10
+      PotencyDivisor: 10
+    Toxin:
+      Min: 1
+      Max: 6
+      PotencyDivisor: 20
+    CarpoToxin:
+      Min: 1
+      Max: 6
+      PotencyDivisor: 20
+    GastroToxin:
+      Min: 1
+      Max: 6
+      PotencyDivisor: 20
+    Vestine:
+      Min: 1
+      Max: 6
+      PotencyDivisor: 20
+    Pax:
+      Min: 1
+      Max: 6
+      PotencyDivisor: 20
+    MuteToxin:
+      Min: 1
+      Max: 6
+      PotencyDivisor: 20
+    Impedrezene:
+      Min: 1
+      Max: 6
+      PotencyDivisor: 20
+    ChloralHydrate:
+      Min: 1
+      Max: 6
+      PotencyDivisor: 20
+    HeartbreakerToxin:
+      Min: 0.5
+      Max: 3
+      PotencyDivisor: 40
+    Lexorin:
+      Min: 0.5
+      Max: 3
+      PotencyDivisor: 40
+    Amatoxin:
+      Min: 0.5
+      Max: 3
+      PotencyDivisor: 40
+    Bungotoxin:
+      Min: 0.5
+      Max: 3
+      PotencyDivisor: 40
+    Mechanotoxin:
+      Min: 0.5
+      Max: 3
+      PotencyDivisor: 40
+    Tazinide:
+      Min: 0.5
+      Max: 3
+      PotencyDivisor: 40
+    Licoxide:
+      Min: 0.5
+      Max: 3
+      PotencyDivisor: 40
+  chemicals: {}
+
+- type: seed
+  id: SCMThermoaloePlants
+  name: seeds-scm-thermoaloe-name
+  noun: seeds-noun-seeds
+  displayName: seeds-scm-thermoaloe-name
+  plantRsi: _SCM/Objects/Specific/Hydroponics/thermoaloe.rsi
+  packetPrototype: SCMThermoaloeSeeds
+  productPrototypes: [SCMThermoaloeLeaf]
+  harvestRepeat: Repeat
+  lifespan: 25
+  maturation: 10
+  production: 3
+  yield: 3
+  potency: 10
+  growthStages: 5
+  waterConsumption: 0.6
+  nutrientConsumption: 0.8
+  chemicals:
+    SCMBotanicalThermogel:
+      Min: 2
+      Max: 12
+      PotencyDivisor: 10
+      speciesOnly: true
+
+- type: entity
+  id: SCMBumanSeeds
+  parent: SeedBase
+  name: packet of buman seeds
+  components:
+  - type: Seed
+    seedId: SCMBumanPlants
+  - type: Sprite
+    sprite: _SCM/Objects/Specific/Hydroponics/explosive_banana.rsi
+    state: seed
+
+- type: entity
+  id: SCMFoodBuman
+  parent: FoodProduceBase
+  name: buman
+  components:
+  - type: Stack
+    stackType: SCMProduceBuman
+    count: 1
+  - type: UnitStack
+  - type: Produce
+    seedId: SCMBumanPlants
+  - type: Sprite
+    sprite: _SCM/Objects/Specific/Hydroponics/explosive_banana.rsi
+    state: produce
+  - type: SolutionContainerManager
+    solutions:
+      food:
+        maxVol: 20
+        canReact: false
+        reagents:
+        - ReagentId: SCMBumanin
+          Quantity: 1.05
+        - ReagentId: BananaHonk
+          Quantity: 1.05
+
+- type: entity
+  id: SCMHyperzineCoffeeSeeds
+  parent: CoffeeSeeds
+  name: packet of hyperzine coffee seeds
+  components:
+  - type: Seed
+    seedId: SCMHyperzineCoffeePlants
+  - type: Sprite
+    sprite: _SCM/Objects/Specific/Hydroponics/hyperzine_coffee.rsi
+
+- type: entity
+  id: SCMFoodHyperzineCoffee
+  parent: FoodCoffee
+  name: hyperzine coffee berries
+  components:
+  - type: FoodProcessChemistry
+    referencePrototype: FoodCoffee
+  - type: Stack
+    stackType: SCMProduceHyperzineCoffee
+    count: 1
+  - type: Produce
+    seedId: SCMHyperzineCoffeePlants
+  - type: Sprite
+    sprite: _SCM/Objects/Specific/Hydroponics/hyperzine_coffee.rsi
+    state: produce
+  - type: SolutionContainerManager
+    solutions:
+      food:
+        maxVol: 12
+        reagents:
+        - ReagentId: Nutriment
+          Quantity: 2
+        - ReagentId: Theobromine
+          Quantity: 1
+        - ReagentId: Stimulants
+          Quantity: 0.6
+
+- type: entity
+  id: SCMPoisonDeathNettleSeeds
+  parent: DeathNettleSeeds
+  name: packet of poisonous death nettle seeds
+  components:
+  - type: Seed
+    seedId: SCMPoisonDeathNettlePlants
+  - type: Sprite
+    sprite: _SCM/Objects/Specific/Hydroponics/poison_death_nettle.rsi
+
+- type: entity
+  id: SCMPoisonDeathNettle
+  parent: DeathNettle
+  name: poisonous death nettle
+  components:
+  - type: Stack
+    stackType: SCMProducePoisonDeathNettle
+    count: 1
+  - type: Produce
+    seedId: SCMPoisonDeathNettlePlants
+  - type: Sprite
+    sprite: _SCM/Objects/Specific/Hydroponics/poison_death_nettle.rsi
+    state: produce
+  - type: Item
+    sprite: _SCM/Objects/Specific/Hydroponics/poison_death_nettle.rsi
+  - type: SolutionContainerManager
+    solutions:
+      food:
+        reagents: []
+
+- type: entity
+  id: SCMThermoaloeSeeds
+  parent: SeedBase
+  name: packet of thermoaloe seeds
+  components:
+  - type: Seed
+    seedId: SCMThermoaloePlants
+  - type: Sprite
+    sprite: _SCM/Objects/Specific/Hydroponics/thermoaloe.rsi
+    state: seed
+
+- type: entity
+  id: SCMThermoaloeLeaf
+  parent: ProduceBase
+  name: thermoaloe leaf
+  components:
+  - type: Stack
+    stackType: SCMProduceThermoaloe
+    count: 1
+  - type: UnitStack
+  - type: Produce
+    seedId: SCMThermoaloePlants
+  - type: Sprite
+    sprite: _SCM/Objects/Specific/Hydroponics/thermoaloe.rsi
+    state: produce
+  - type: SolutionContainerManager
+    solutions:
+      food:
+        maxVol: 20
+        reagents:
+        - ReagentId: SCMBotanicalThermogel
+          Quantity: 3
+  - type: StaticPrice
+    price: 0
+
+- type: stack
+  id: SCMProduceBuman
+  spawn: SCMFoodBuman
+  maxCount: 100
+
+- type: stack
+  id: SCMProduceHyperzineCoffee
+  spawn: SCMFoodHyperzineCoffee
+  maxCount: 100
+
+- type: stack
+  id: SCMProducePoisonDeathNettle
+  spawn: SCMPoisonDeathNettle
+  maxCount: 100
+
+- type: stack
+  id: SCMProduceThermoaloe
+  spawn: SCMThermoaloeLeaf
+  maxCount: 100
+
+- type: reagent
+  id: SCMAurelin
+  name: reagent-name-scm-aurelin
+  desc: reagent-desc-scm-aurelin
+  group: Biological
+  physicalDesc: reagent-physical-desc-viscous
+  color: "#E8BD64"
+
+- type: reagent
+  id: SCMFangsap
+  name: reagent-name-scm-fangsap
+  desc: reagent-desc-scm-fangsap
+  group: Biological
+  physicalDesc: reagent-physical-desc-viscous
+  color: "#9C2649"
+
+- type: reagent
+  id: SCMBumanin
+  name: reagent-name-scm-bumanin
+  desc: reagent-desc-scm-bumanin
+  physicalDesc: reagent-physical-desc-translucent
+  group: Botanical
+  color: "#b278dc"
+
+- type: reagent
+  id: SCMBotanicalThermogel
+  name: reagent-name-scm-botanical-thermogel
+  desc: reagent-desc-scm-botanical-thermogel
+  group: Botanical
+  physicalDesc: reagent-physical-desc-viscous
+  flavor: bitter
+  color: "#4A9DCA"
+  recognizable: true
+  pricePerUnit: 0
+  metabolisms:
+    Medicine:
+      metabolismRate: 1
+      effects: []
+
+- type: reaction
+  id: SCMBumanBurst
+  reactants:
+    SCMBumanin:
+      amount: 1
+    BananaHonk:
+      amount: 1
+  effects:
+  - !type:ExplosionReactionEffect
+    explosionType: Default
+    maxTotalIntensity: 5
+    tileBreakScale: 0
+
+
+# RC73 food-quality fertilizer: one 20% roll per consumed unit; no healing,
+# generic genotype mutation, nutrition restoration or new chemical creation.
+- type: reagent
+  id: SCMMutagenicFertilizer
+  name: reagent-name-scm-mutagenic-fertilizer
+  group: Botanical
+  desc: reagent-desc-scm-mutagenic-fertilizer
+  physicalDesc: reagent-physical-desc-clumpy
+  flavor: SCMEarthy
+  color: "#759923"
+  recognizable: false
+  plantMetabolism:
+  - !type:PlantMutateChemicals
+    mode: FoodMin
+    probability: 0.2
+
+- type: flavor
+  id: SCMEarthy
+  flavorType: Base
+  description: flavor-base-scm-earthy
+
+- type: reaction
+  id: SCMMutagenicFertilizer
+  reactants:
+    EZNutrient:
+      amount: 1
+    UnstableMutagen:
+      amount: 1
+      catalyst: true
+  products:
+    SCMMutagenicFertilizer: 1

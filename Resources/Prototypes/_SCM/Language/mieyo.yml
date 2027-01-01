@@ -1,0 +1,33 @@
+- type: language
+  id: SCMMieyo
+  isVisibleLanguage: true
+  speech:
+    color: "#FCA503"
+  obfuscation: !type:SyllableObfuscation
+    minSyllables: 1
+    maxSyllables: 3
+    replacement:
+    - mi
+    - e
+    - yo
+    - kai
+    - ren
+    - shu
+    - ta
+    - ki
+    - so
+    - zen
+    - ro
+    - sen
+    - yu
+    - ha
+    - sei
+    - ban
+    - tsu
+    - ko
+    - rai
+    - jin
+    - na
+    - te
+    - mu
+    - do

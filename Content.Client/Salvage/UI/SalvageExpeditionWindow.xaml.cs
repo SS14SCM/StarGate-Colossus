@@ -1,3 +1,11 @@
+// SCM-start
+using System.Numerics;
+using Robust.Shared.Input;
+using Content.Client._WG.PlanetScan;
+using Content.Client._WG.AsteroidMining;
+using Content.Shared._FarHorizons.StarSystem;
+using Content.Shared._FarHorizons.StarSystem.Helpers;
+// SCM-end
 using System.Linq;
 using Content.Client.Computer;
 using Content.Client.Stylesheets;
@@ -43,250 +51,493 @@ public sealed partial class SalvageExpeditionWindow : FancyWindow,
         _timing = IoCManager.Resolve<IGameTiming>();
         _prototype = IoCManager.Resolve<IPrototypeManager>();
         _salvage = IoCManager.Resolve<IEntityManager>().EntitySysManager.GetEntitySystem<SharedSalvageSystem>();
+        // SCM-start
+        Globe.AddChild(_plot);
+        SpinLeft.OnPressed += _ => _plot.Turn(-0.45f);
+        SpinRight.OnPressed += _ => _plot.Turn(0.45f);
+        ResetGlobe.OnPressed += _ => _plot.Overview();
+        Launch.OnPressed += _ =>
+        {
+            if (_rescue != null && !_claimed && !_cooldown)
+                Rescue?.Invoke(_rescue.Surface);
+            else if (_selected != null && !_claimed && !_cooldown)
+                ClaimMission?.Invoke(_selected.Index);
+        };
+        ReturnMedical.OnPressed += _ =>
+        {
+            if (_returnSurface is { } surface && !_cooldown)
+                ReturnRescue?.Invoke(surface);
+        };
+        Finish.OnPressed += _ =>
+        {
+            Finish.Disabled = true;
+            FinishMission?.Invoke();
+        };
+    }
+
+    private readonly SCMExpeditionPlot _plot = new();
+    public event Action<NetEntity>? Rescue;
+    public event Action<NetEntity>? ReturnRescue;
+    private NetEntity? _returnSurface;
+    private SCMRescueSite? _rescue;
+    private readonly Label _rescueTime = new();
+    private int _secondsLeft = -1;
+    private readonly List<Button> _rescueRows = new();
+    private SalvageMissionParams? _selected;
+    private readonly List<(Button Row, Button Pin)> _buttons = new();
+
+    public void SetPlanet(EntityUid console)
+    {
+        var entities = IoCManager.Resolve<IEntityManager>();
+        if (!entities.TryGetComponent<SCMExpeditionTargetComponent>(console, out var target))
+            return;
+
+        if (target.RescueOnly)
+        {
+            PlanetName.Text = Loc.GetString("scm-rescue-all");
+            ListTitle.Text = Loc.GetString("scm-rescue-title");
+            GlobePanel.Visible = false;
+            return;
+        }
+
+        if (string.IsNullOrEmpty(target.Name))
+            return;
+
+        PlanetName.Text = target.Name;
+        entities.TryGetComponent<StarSystemMapComponent>(entities.GetComponent<TransformComponent>(console).MapUid, out var map);
+        var system = map?.StarSystem;
+        if (target.SystemId is { } id && (system == null || map?.System != id))
+        {
+            var systems = entities.System<SharedStarSystemMapSystem>();
+            system = systems.BuildPlanetarySystem(id, systems.StarOverride(id));
+        }
+
+        if (system?.Planets.FirstOrDefault(p => p.Name == target.Name) is { } planet)
+            _plot.SetBody(entities, _prototype, system, planet);
     }
 
     public void UpdateState(SalvageExpeditionConsoleState state)
     {
         _claimed = state.Claimed;
         _cooldown = state.Cooldown;
+        _returnSurface = state.RescueReturn;
+        ReturnMedical.Visible = _returnSurface != null;
+        ReturnMedical.Disabled = _cooldown;
+        ReturnMedical.Text = Loc.GetString(_cooldown ? "scm-expedition-recharging" : "scm-rescue-evacuate");
         _nextOffer = state.NextOffer;
-        Container.RemoveAllChildren();
+        var previousRescue = _rescue?.Surface;
+        _rescue = null;
+        _rescueRows.Clear();
+        var previous = _selected?.Index;
+        _selected = null;
+        _buttons.Clear();
+        Sites.RemoveAllChildren();
+        _plot.ClearPins();
+        Report.RemoveAllChildren();
+        Launch.Visible = !_claimed && GlobePanel.Visible;
+        Launch.Disabled = true;
+        Finish.Visible = _claimed;
+        Finish.Disabled = !state.CanFinish;
+        NextOfferBar.Visible = NextOfferLabel.Visible = NextOfferText.Visible = !_claimed && GlobePanel.Visible;
+        if (string.IsNullOrEmpty(PlanetName.Text))
+            PlanetName.Text = Loc.GetString(_claimed ? "scm-expedition-current" : "scm-expedition-select");
+
+        SiteTitle.Text = Loc.GetString(state.Missions.Count == 0 ? "scm-expedition-empty" : "scm-expedition-select");
+        if (state.Rescues is { } sites)
+        {
+            if (GlobePanel.Visible)
+                Sites.AddChild(new Label { Text = Loc.GetString("scm-rescue-all"), StyleClasses = { ConsoleStyles.Value } });
+            else
+                SiteTitle.Text = Loc.GetString("scm-rescue-empty");
+            if (sites.Count == 0)
+                Sites.AddChild(new Label { Text = Loc.GetString("scm-rescue-empty"), StyleClasses = { ConsoleStyles.Caption } });
+            foreach (var site in sites)
+            {
+                var row = new Button { ToggleMode = true, MinHeight = 42, StyleClasses = { ConsoleStyles.StickToggle } };
+                row.Label.Visible = false;
+                var lines = new BoxContainer { Orientation = BoxContainer.LayoutOrientation.Vertical, HorizontalExpand = true };
+                lines.AddChild(new Label { Text = site.Planet, ClipText = true, StyleClasses = { ConsoleStyles.Caption } });
+                lines.AddChild(new Label { Text = site.Ship, ClipText = true, StyleClasses = { ConsoleStyles.Value } });
+                var urgent = site.Critical + site.Dead + site.Missing > 0;
+                var color = urgent ? Color.FromHex("#FF9574") : Color.FromHex("#78E2BC");
+                var total = site.Alive + site.Critical + site.Dead + site.Missing + site.Evacuated;
+                var summary = total == 0 ? Loc.GetString("scm-rescue-unknown") :
+                    Loc.GetString("scm-rescue-summary", ("alive", site.Alive), ("total", total));
+                lines.AddChild(new Label { Text = summary, FontColorOverride = total == 0 ? Color.LightGray : color,
+                    StyleClasses = { ConsoleStyles.Caption } });
+                row.AddChild(lines);
+                Sites.AddChild(row);
+                _rescueRows.Add(row);
+
+                void SelectRescue()
+                {
+                    foreach (var other in _rescueRows)
+                        other.Pressed = other == row;
+                    foreach (var (other, marker) in _buttons)
+                        other.Pressed = marker.Pressed = false;
+                    _plot.Selected = null;
+                    _selected = null;
+                    _rescue = site;
+                    Report.RemoveAllChildren();
+                    SiteTitle.Text = site.Planet;
+                    Finish.Visible = false;
+                    Launch.Visible = !_claimed && _returnSurface == null;
+                    AddLine(site.Ship, Color.White);
+                    AddLine(summary, color);
+                    if (total > 0)
+                        AddLine(Loc.GetString("scm-rescue-crew", ("critical", site.Critical),
+                            ("dead", site.Dead), ("missing", site.Missing)), color);
+                    if (site.Evacuated > 0)
+                        AddLine(Loc.GetString("scm-rescue-evacuated", ("count", site.Evacuated)), Color.FromHex("#78E2BC"));
+                    Report.AddChild(_rescueTime);
+                    UpdateRescueTime(site);
+                    if (!site.InRange && !_claimed && _returnSurface == null)
+                        AddLine(Loc.GetString("scm-rescue-approach", ("planet", site.Planet)), Color.FromHex("#FFD573"));
+                    if (_returnSurface == null)
+                        AddLine(Loc.GetString("scm-rescue-biocode"), Color.LightGray);
+                    AddLine(Loc.GetString("scm-rescue-return"), Color.LightGray);
+                    Launch.Text = Loc.GetString(site.Assigned ? "scm-rescue-assigned" : site.TooLate ? "scm-rescue-late" :
+                        !site.InRange ? "scm-rescue-far" : _cooldown ? "scm-expedition-recharging" : "scm-rescue-launch");
+                    Launch.Disabled = !site.InRange || site.Assigned || site.TooLate || _cooldown || _claimed;
+                }
+
+                row.OnPressed += _ => SelectRescue();
+                if (previousRescue == site.Surface || !GlobePanel.Visible && !sites.Any(other => other.Surface == previousRescue) &&
+                    (_returnSurface == site.Surface || _rescue == null))
+                    SelectRescue();
+            }
+            if (state.Missions.Count != 0)
+                Sites.AddChild(new Label { Text = Loc.GetString("scm-expedition-areas"), StyleClasses = { ConsoleStyles.Value } });
+        }
 
         for (var i = 0; i < state.Missions.Count; i++)
         {
-            var missionParams = state.Missions[i];
-            var config = missionParams.MissionType;
-            var mission = _salvage.GetMission(missionParams.MissionType, missionParams.Difficulty, missionParams.Seed);
+            var offer = state.Missions[i];
+            if (_claimed && state.ActiveMission != offer.Index)
+                continue;
 
-            // Mission title
-            var missionStripe = new StripeBack()
+            var slot = i;
+            var mission = _salvage.GetMission(offer.MissionType, offer.Difficulty, offer.Seed);
+            var biome = Loc.GetString(_prototype.Index<SalvageBiomeModPrototype>(mission.Biome).Description);
+            var difficulty = Loc.GetString($"salvage-expedition-difficulty-{offer.Difficulty}");
+            var task = Loc.GetString($"salvage-expedition-type-{offer.MissionType}");
+            var number = (i + 1).ToString("00");
+            var risk = offer.Difficulty switch
             {
-                Margin = new Thickness(0f, -5f, 0f, 0f)
+                DifficultyRating.ExtremePlus => Color.FromHex("#FF4769"),
+                DifficultyRating.Extreme => Color.FromHex("#EF91F5"),
+                DifficultyRating.Hazardous => Color.FromHex("#FF9574"),
+                DifficultyRating.Moderate => Color.FromHex("#FFD573"),
+                _ => Color.FromHex("#78E2BC"),
             };
+            var row = new Button { ToggleMode = true, MinHeight = 40, StyleClasses = { ConsoleStyles.StickToggle } };
+            row.Label.Visible = false;
+            var lines = new BoxContainer { Orientation = BoxContainer.LayoutOrientation.Vertical, SeparationOverride = 0 };
+            var title = new BoxContainer { SeparationOverride = 4 };
+            title.AddChild(new Label { Text = $"{number}  {biome}", ClipText = true, HorizontalExpand = true,
+                StyleClasses = { ConsoleStyles.Value } });
+            title.AddChild(new Label { Text = $"{(int) mission.Duration.TotalMinutes:00}:{mission.Duration.Seconds:00}",
+                StyleClasses = { ConsoleStyles.Caption } });
+            lines.AddChild(title);
+            lines.AddChild(new Label { Text = $"{task}  ·  {difficulty}", FontColorOverride = risk,
+                StyleClasses = { ConsoleStyles.Caption } });
+            row.AddChild(lines);
+            Sites.AddChild(row);
+            var pin = _plot.AddPin(slot, number, biome, risk);
+            _buttons.Add((row, pin));
 
-            missionStripe.AddChild(new Label()
+            void SelectSite()
             {
-                Text = Loc.GetString($"salvage-expedition-type-{config.ToString()}"),
-                HorizontalAlignment = HAlignment.Center,
-                Margin = new Thickness(0f, 5f, 0f, 5f),
-            });
+                foreach (var (other, marker) in _buttons)
+                    other.Pressed = marker.Pressed = other == row;
 
-            var lBox = new BoxContainer()
-            {
-                Orientation = BoxContainer.LayoutOrientation.Vertical
-            };
-
-            // Difficulty
-            // Details
-            lBox.AddChild(new Label()
-            {
-                Text = Loc.GetString("salvage-expedition-window-difficulty")
-            });
-
-            Color difficultyColor;
-
-            switch (missionParams.Difficulty)
-            {
-                case DifficultyRating.Minimal:
-                    difficultyColor = Color.FromHex("#52B4E996");
-                    break;
-                case DifficultyRating.Minor:
-                    difficultyColor = Color.FromHex("#9FED5896");
-                    break;
-                case DifficultyRating.Moderate:
-                    difficultyColor = Color.FromHex("#EFB34196");
-                    break;
-                case DifficultyRating.Hazardous:
-                    difficultyColor = Color.FromHex("#DE3A3A96");
-                    break;
-                case DifficultyRating.Extreme:
-                    difficultyColor = Color.FromHex("#D381C996");
-                    break;
-                default:
-                    throw new ArgumentOutOfRangeException();
+                foreach (var rescue in _rescueRows)
+                    rescue.Pressed = false;
+                _rescue = null;
+                Finish.Visible = _claimed;
+                Launch.Visible = !_claimed;
+                _selected = offer;
+                _plot.Selected = slot;
+                SiteTitle.Text = Loc.GetString("scm-expedition-site", ("id", number)) + "   /   " + biome;
+                ShowReport(mission);
+                Launch.Text = Loc.GetString(_cooldown ? "scm-expedition-recharging" : "scm-expedition-depart");
+                Launch.Disabled = _cooldown || _claimed;
             }
 
-            lBox.AddChild(new Label
+            void FocusSite()
             {
-                Text = Loc.GetString($"salvage-expedition-difficulty-{missionParams.Difficulty.ToString()}"),
-                FontColorOverride = difficultyColor,
-                HorizontalAlignment = HAlignment.Left,
-                Margin = new Thickness(0f, 0f, 0f, 5f),
-            });
-
-            // Details
-            var details = _salvage.GetMissionDescription(mission);
-
-            lBox.AddChild(new Label
-            {
-                Text = Loc.GetString("salvage-expedition-window-details")
-            });
-
-            lBox.AddChild(new Label
-            {
-                Text = details,
-                FontColorOverride = StyleNano.NanoGold,
-                HorizontalAlignment = HAlignment.Left,
-                Margin = new Thickness(0f, 0f, 0f, 5f),
-            });
-
-            // Details
-            lBox.AddChild(new Label
-            {
-                Text = Loc.GetString("salvage-expedition-window-hostiles")
-            });
-
-            // Get faction name from description if possible, fallback to ID string
-            if (!_prototype.TryIndex<SalvageFactionPrototype>(mission.Faction, out var factionProto) ||
-                    !IoCManager.Resolve<ILocalizationManager>().TryGetString(factionProto.Description, out var faction))
-                faction = mission.Faction;
-
-            lBox.AddChild(new Label
-            {
-                Text = faction,
-                FontColorOverride = StyleNano.NanoGold,
-                HorizontalAlignment = HAlignment.Left,
-                Margin = new Thickness(0f, 0f, 0f, 5f),
-            });
-
-            // Duration
-            lBox.AddChild(new Label
-            {
-                Text = Loc.GetString("salvage-expedition-window-duration")
-            });
-
-            lBox.AddChild(new Label
-            {
-                Text = mission.Duration.ToString(),
-                FontColorOverride = StyleNano.NanoGold,
-                HorizontalAlignment = HAlignment.Left,
-                Margin = new Thickness(0f, 0f, 0f, 5f),
-            });
-
-            // Biome
-            lBox.AddChild(new Label
-            {
-                Text = Loc.GetString("salvage-expedition-window-biome")
-            });
-
-            var biome = mission.Biome;
-
-            lBox.AddChild(new Label
-            {
-                Text = Loc.GetString(_prototype.Index<SalvageBiomeModPrototype>(biome).ID),
-                FontColorOverride = StyleNano.NanoGold,
-                HorizontalAlignment = HAlignment.Left,
-                Margin = new Thickness(0f, 0f, 0f, 5f),
-            });
-
-            // Modifiers
-            lBox.AddChild(new Label
-            {
-                Text = Loc.GetString("salvage-expedition-window-modifiers")
-            });
-
-            var mods = mission.Modifiers;
-
-            lBox.AddChild(new Label
-            {
-                Text = string.Join("\n", mods.Select(o => "- " + o)).TrimEnd(),
-                FontColorOverride = StyleNano.NanoGold,
-                HorizontalAlignment = HAlignment.Left,
-                Margin = new Thickness(0f, 0f, 0f, 5f),
-            });
-
-            // Frontier: only show rewards if enabled via cvar and not empty
-            if (_cfgManager.GetCVar(NFCCVars.SalvageExpeditionRewardsEnabled) && mission.Rewards.Count > 0)
-            {
-                lBox.AddChild(new Label()
-                {
-                    Text = Loc.GetString("salvage-expedition-window-rewards")
-                });
-
-                var rewards = new Dictionary<string, int>();
-                foreach (var reward in mission.Rewards)
-                {
-                    var name = _prototype.Index<EntityPrototype>(reward).Name;
-                    var count = rewards.GetOrNew(name);
-                    count++;
-                    rewards[name] = count;
-                }
-
-                // there will always be 3 or more rewards so no need for 0 check
-                lBox.AddChild(new Label()
-                {
-                    Text = string.Join("\n", rewards.Select(o => "- " + o.Key + (o.Value > 1 ? $" x {o.Value}" : ""))).TrimEnd(),
-                    FontColorOverride = StyleNano.ConcerningOrangeFore,
-                    HorizontalAlignment = HAlignment.Left,
-                    Margin = new Thickness(0f, 0f, 0f, 5f)
-                });
+                SelectSite();
+                _plot.FocusSite(slot);
             }
 
-            // Claim
-            var claimButton = new Button()
-            {
-                HorizontalExpand = true,
-                VerticalAlignment = VAlignment.Bottom,
-                Pressed = state.ActiveMission == missionParams.Index,
-                ToggleMode = true,
-                Disabled = state.Claimed || state.Cooldown,
-            };
-
-            claimButton.Label.Margin = new Thickness(0f, 5f);
-
-            claimButton.OnPressed += args =>
-            {
-                ClaimMission?.Invoke(missionParams.Index);
-            };
-
-            if (state.ActiveMission == missionParams.Index)
-            {
-                claimButton.Text = Loc.GetString("salvage-expedition-window-claimed");
-                claimButton.AddStyleClass(StyleBase.ButtonCaution);
-            }
-            else
-            {
-                claimButton.Text = Loc.GetString("salvage-expedition-window-claim");
-            }
-
-            var box = new PanelContainer
-            {
-                PanelOverride = new StyleBoxFlat(new Color(30, 30, 34)),
-                HorizontalExpand = true,
-                Margin = new Thickness(5f, 0f),
-                MinWidth = 280, // Frontier
-                Children =
-                {
-                    new BoxContainer
-                    {
-                        Orientation = BoxContainer.LayoutOrientation.Vertical,
-                        Children =
-                        {
-                            missionStripe,
-                            lBox,
-                            new Control() {VerticalExpand = true},
-                            claimButton,
-                        },
-                        Margin = new Thickness(5f, 5f)
-                    }
-                }
-            };
-
-            LayoutContainer.SetAnchorPreset(box, LayoutContainer.LayoutPreset.Wide);
-
-            Container.AddChild(box);
+            row.OnPressed += _ => FocusSite();
+            pin.OnPressed += _ => FocusSite();
+            row.OnMouseEntered += _ => _plot.Hovered = slot;
+            row.OnMouseExited += _ => _plot.Hovered = null;
+            if (_claimed && _rescue == null || previous == offer.Index || previous == null && previousRescue == null && i == 0)
+                SelectSite();
         }
 
-        // Frontier
-        Finish.OnPressed += _ =>
+        if (_selected == null && _rescue == null)
         {
-            Finish.Disabled = true;
-            FinishMission?.Invoke();
-        };
-
-        Finish.Disabled = !state.CanFinish;
-        // Frontier
+            _plot.Selected = null;
+            if (_buttons.Count > 0)
+                AddLine(Loc.GetString("scm-expedition-select"), Color.LightGray);
+        }
     }
+
+    private void UpdateRescueTime(SCMRescueSite site)
+    {
+        var seconds = Math.Max(0, (int) (site.End - _timing.CurTime).TotalSeconds);
+        if (_secondsLeft == seconds)
+            return;
+
+        _secondsLeft = seconds;
+        _rescueTime.Text = Loc.GetString("scm-rescue-time", ("time", $"{seconds / 60:00}:{seconds % 60:00}"));
+    }
+
+    private void AddLine(string text, Color color)
+    {
+        var line = new RichTextLabel { HorizontalExpand = true };
+        var message = new FormattedMessage();
+        message.PushColor(color);
+        message.AddText(text);
+        message.Pop();
+        line.SetMessage(message);
+        Report.AddChild(line);
+    }
+
+    private void ShowReport(SalvageMission mission)
+    {
+        Report.RemoveAllChildren();
+        void Section(string key, string value, Color? color = null)
+        {
+            Report.AddChild(new Label
+            {
+                Text = Loc.GetString(key),
+                StyleClasses = { ConsoleStyles.Caption },
+                Margin = new Thickness(0, 5, 0, 0),
+            });
+            AddLine(value, color ?? Color.White);
+        }
+
+        var faction = _prototype.TryIndex<SalvageFactionPrototype>(mission.Faction, out var proto)
+            && IoCManager.Resolve<ILocalizationManager>().TryGetString(proto.Description, out var name) ? name : mission.Faction;
+        Section("salvage-expedition-window-details", _salvage.GetMissionDescription(mission));
+        Section("salvage-expedition-window-hostiles", faction, Color.FromHex("#FFAD89"));
+        Section("salvage-expedition-window-modifiers", mission.Modifiers.Count == 0
+            ? Loc.GetString("scm-expedition-normal")
+            : string.Join("\n", mission.Modifiers));
+        if (_cfgManager.GetCVar(NFCCVars.SalvageExpeditionRewardsEnabled) && mission.Rewards.Count > 0)
+        {
+            var rewards = mission.Rewards.Select(id => _prototype.Index<EntityPrototype>(id).Name).GroupBy(name => name);
+            Section("salvage-expedition-window-rewards", string.Join("\n", rewards.Select(group =>
+                group.Count() > 1 ? $"{group.Key} × {group.Count()}" : group.Key)), StyleNano.NanoGold);
+        }
+    }
+
+    private sealed class SCMExpeditionPlot : LayoutContainer
+    {
+        private const float Side = 292;
+        private const float Radius = 111f;
+        private const float TurnLimit = 1.15f;
+        // Longitude in radians and sine of latitude. The overview fits every site on the near hemisphere.
+        private static readonly Vector2[] SitesOnSphere =
+        [
+            new(-0.48f, -0.65f), new(0.42f, -0.65f),
+            new(-0.74f, -0.22f), new(-0.08f, -0.22f), new(0.62f, -0.22f),
+            new(-0.60f, 0.22f), new(0.08f, 0.22f), new(0.74f, 0.22f),
+            new(-0.37f, 0.65f), new(0.53f, 0.65f),
+        ];
+        private readonly Dictionary<int, Button> _pins = new();
+        private Color _accent = Color.FromHex("#57D8FB");
+        private float _tilt;
+        private float _longitude;
+        private float _target;
+        private float _pulse;
+        private float? _dragX;
+        public int? Hovered;
+        private WGPlanetScopeSprites? _sprites;
+        private PlanetarySystem? _system;
+        private Planet? _planet;
+        public int? Selected;
+
+        public SCMExpeditionPlot()
+        {
+            SetSize = new Vector2(Side);
+            RectClipContent = true;
+            MouseFilter = MouseFilterMode.Stop;
+        }
+
+        public void SetBody(IEntityManager entities, IPrototypeManager prototypes, PlanetarySystem system, Planet planet)
+        {
+            _sprites = new WGPlanetScopeSprites(entities, prototypes);
+            _system = system;
+            _planet = planet;
+            _tilt = MathF.Cos(planet.Rotation) * 0.2f;
+            var palette = prototypes.Index(planet.Palette);
+            _accent = Color.InterpolateBetween(palette.Color3, Color.White, 0.32f);
+        }
+
+        public void ClearPins()
+        {
+            RemoveAllChildren();
+            _pins.Clear();
+            Hovered = null;
+        }
+
+        public void Overview() => _target = 0f;
+        public void Turn(float step) => _target = Math.Clamp(_target + step, -TurnLimit, TurnLimit);
+        public void FocusSite(int slot) => _target = SitesOnSphere[slot % SitesOnSphere.Length].X;
+
+        protected override void KeyBindDown(GUIBoundKeyEventArgs args)
+        {
+            base.KeyBindDown(args);
+            if (args.Function != EngineKeyFunctions.UIClick)
+                return;
+
+            _dragX = args.PointerLocation.Position.X / UIScale;
+            _target = _longitude;
+            args.Handle();
+        }
+
+        protected override void KeyBindUp(GUIBoundKeyEventArgs args)
+        {
+            base.KeyBindUp(args);
+            if (args.Function != EngineKeyFunctions.UIClick)
+                return;
+
+            _dragX = null;
+            args.Handle();
+        }
+
+        protected override void MouseMove(GUIMouseMoveEventArgs args)
+        {
+            base.MouseMove(args);
+            if (_dragX is not { } last)
+                return;
+
+            _dragX = args.GlobalPosition.X;
+            Turn((last - args.GlobalPosition.X) / Radius);
+        }
+
+        protected override void FrameUpdate(FrameEventArgs args)
+        {
+            base.FrameUpdate(args);
+            _pulse = (_pulse + args.DeltaSeconds * 3f) % MathF.Tau;
+            if (_longitude == _target)
+                return;
+
+            _longitude = MathF.Abs(_target - _longitude) < 0.001f
+                ? _target
+                : _target + (_longitude - _target) * MathF.Exp(-12f * args.DeltaSeconds);
+            foreach (var (slot, pin) in _pins)
+                PlacePin(slot, pin);
+        }
+
+        private Vector2 Project(float angle, float y)
+        {
+            var x = MathF.Sin(angle) * MathF.Sqrt(1f - y * y);
+            return new Vector2(Side / 2) + Vector2.Transform(new Vector2(x, y) * Radius, Matrix3x2.CreateRotation(_tilt));
+        }
+
+        private void PlacePin(int slot, Button pin)
+        {
+            var site = SitesOnSphere[slot % SitesOnSphere.Length];
+            var angle = site.X - _longitude;
+            pin.Visible = MathF.Abs(angle) < 1.28f;
+            if (pin.Visible)
+                SetPosition(pin, Project(angle, site.Y) - new Vector2(18, 14));
+        }
+
+        public Button AddPin(int slot, string number, string biome, Color color)
+        {
+            var pin = new Button
+            {
+                Text = number, ToggleMode = true, ToolTip = biome,
+                SetSize = new Vector2(36, 28),
+                StyleBoxOverride = new StyleBoxFlat(color)
+                {
+                    BorderColor = Color.FromHex("#060D16"), BorderThickness = new Thickness(2),
+                },
+            };
+            pin.Label.Align = Label.AlignMode.Center;
+            pin.Label.FontColorOverride = Color.FromHex("#060D16");
+            AddChild(pin);
+            _pins.Add(slot, pin);
+            pin.OnMouseEntered += _ => Hovered = slot;
+            pin.OnMouseExited += _ => Hovered = null;
+            PlacePin(slot, pin);
+            return pin;
+        }
+
+        protected override void Draw(DrawingHandleScreen handle)
+        {
+            base.Draw(handle);
+            var centre = new Vector2(Side / 2) * UIScale;
+            var radius = Radius * UIScale;
+            var edge = Color.FromHex("#244454");
+            var accent = _accent;
+            var bounds = new UIBox2(Vector2.Zero, PixelSize);
+            handle.DrawRect(bounds, Color.FromHex("#07131D"));
+            for (var i = -5; i <= 5; i++)
+            {
+                var offset = i * 26 * UIScale;
+                handle.DrawLine(new Vector2(centre.X + offset, 0), new Vector2(centre.X + offset, PixelHeight), edge.WithAlpha(0.45f));
+                handle.DrawLine(new Vector2(0, centre.Y + offset), new Vector2(PixelWidth, centre.Y + offset), edge.WithAlpha(0.45f));
+            }
+
+            if (_sprites != null && _system != null && _planet != null)
+                _sprites.DrawBody(handle, _system, _planet, centre, radius, Vector2.Zero, bounds, _tilt, _longitude);
+            else
+            {
+                handle.DrawCircle(centre, radius, Color.FromHex("#103749"));
+                for (var i = -3; i <= 3; i++)
+                {
+                    var y = i * radius / 4;
+                    var x = MathF.Sqrt(radius * radius - y * y);
+                    handle.DrawLine(centre + new Vector2(-x, y), centre + new Vector2(x, y), edge);
+                }
+            }
+
+            handle.DrawCircle(centre, radius, accent.WithAlpha(0.5f), false);
+            handle.DrawCircle(centre, radius + 16 * UIScale, edge, false);
+            for (var i = 0; i < 48; i++)
+            {
+                var angle = i * MathF.Tau / 48;
+                var dir = new Vector2(MathF.Cos(angle), MathF.Sin(angle));
+                handle.DrawLine(centre + dir * (128 * UIScale), centre + dir * ((i % 4 == 0 ? 136 : 131) * UIScale), accent);
+            }
+            // The meridians track the shader longitude even on the night side.
+            for (var i = -4; i <= 4; i++)
+            {
+                var angle = i * MathF.PI / 5f - _longitude;
+                if (MathF.Abs(angle) > MathF.PI / 2f)
+                    continue;
+
+                var last = Project(angle, -1f) * UIScale;
+                for (var j = 1; j <= 24; j++)
+                {
+                    var next = Project(angle, -MathF.Cos(j * MathF.PI / 24f)) * UIScale;
+                    handle.DrawLine(last, next, accent.WithAlpha(0.19f));
+                    last = next;
+                }
+            }
+
+            if (Selected is { } selected && _pins.TryGetValue(selected, out var active) && active.Visible)
+            {
+                var focus = (active.Position + new Vector2(18, 14)) * UIScale;
+                var pulse = MathF.Sin(_pulse);
+                var frame = UIBox2.FromDimensions(focus - new Vector2(19, 15) * UIScale, new Vector2(38, 30) * UIScale);
+                handle.DrawRect(frame, Color.White);
+                handle.DrawCircle(focus, (24f + 2f * pulse) * UIScale, accent.WithAlpha(0.43f), false);
+                WGMiningGauges.Brackets(handle, focus, 22 * UIScale, 0, Color.White, UIScale);
+            }
+            if (Hovered is { } hovered && _pins.TryGetValue(hovered, out var preview) && preview.Visible)
+                WGMiningGauges.Brackets(handle, (preview.Position + new Vector2(18, 14)) * UIScale, 20 * UIScale, 0, Color.White, UIScale);
+        }
+    }
+    // SCM-end
 
     protected override void FrameUpdate(FrameEventArgs args)
     {
@@ -299,6 +550,11 @@ public sealed partial class SalvageExpeditionWindow : FancyWindow,
             return;
         }
 
+        // SCM-start
+        if (_rescue != null)
+            UpdateRescueTime(_rescue);
+        // SCM-end
+
         var remaining = _nextOffer - _timing.CurTime;
 
         if (remaining < TimeSpan.Zero)
@@ -308,11 +564,9 @@ public sealed partial class SalvageExpeditionWindow : FancyWindow,
         }
         else
         {
-            var cooldown = _cooldown
-                ? TimeSpan.FromSeconds(_cfgManager.GetCVar(NFCCVars.SalvageExpeditionFailedCooldown))
-                : TimeSpan.FromSeconds(_cfgManager.GetCVar(CCVars.SalvageExpeditionCooldown));
+            var cooldown = TimeSpan.FromSeconds(_cfgManager.GetCVar(CCVars.SalvageExpeditionCooldown)); // SCM
 
-            NextOfferBar.Value = 1f - (float) (remaining / cooldown);
+            NextOfferBar.Value = cooldown > TimeSpan.Zero ? Math.Clamp(1f - (float) (remaining / cooldown), 0f, 1f) : 1f; // SCM
             NextOfferText.Text = $"{remaining.Minutes:00}:{remaining.Seconds:00}";
         }
     }

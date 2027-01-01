@@ -1,5 +1,6 @@
+using Content.Shared._FarHorizons.StarSystem.Prototypes; // SCM
+using Robust.Shared.Prototypes; // SCM
 using Content.Shared.Salvage.Expeditions.Modifiers;
-using Robust.Shared.Audio;
 using Robust.Shared.GameStates;
 using Robust.Shared.Serialization;
 using Robust.Shared.Serialization.TypeSerializers.Implementations.Custom;
@@ -15,6 +16,10 @@ public sealed class SalvageExpeditionConsoleState : BoundUserInterfaceState
     public bool CanFinish; // Frontier
     public ushort ActiveMission;
     public List<SalvageMissionParams> Missions;
+    // SCM-start
+    public List<SCMRescueSite>? Rescues;
+    public NetEntity? RescueReturn;
+    // SCM-end
 
     public SalvageExpeditionConsoleState(TimeSpan nextOffer, bool claimed, bool cooldown, bool canFinish, ushort activeMission, List<SalvageMissionParams> missions)
     {
@@ -27,35 +32,48 @@ public sealed class SalvageExpeditionConsoleState : BoundUserInterfaceState
     }
 }
 
-/// <summary>
-/// Used to interact with salvage expeditions and claim them.
-/// </summary>
-[RegisterComponent, NetworkedComponent]
-public sealed partial class SalvageExpeditionConsoleComponent : Component
+// SCM-start
+[RegisterComponent, NetworkedComponent, AutoGenerateComponentState, UnsavedComponent]
+public sealed partial class SCMExpeditionTargetComponent : Component
 {
-    /// <summary>
-    /// The sound made when spawning a coordinates disk
-    /// </summary>
-    [DataField]
-    public SoundSpecifier PrintSound = new SoundPathSpecifier("/Audio/Machines/terminal_insert_disc.ogg");
+    [DataField, AutoNetworkedField]
+    public NetEntity? Planet;
+    public TimeSpan NextRescueUpdate;
 
-    /// <summary>
-    /// Frontier: Adding error to the FTL warning - Hard to tell without it - PR 377
-    /// </summary>
-    [DataField("soundError")]
-    public SoundSpecifier ErrorSound =
-    new SoundPathSpecifier("/Audio/Effects/Cargo/buzz_sigh.ogg");
+    [DataField, AutoNetworkedField]
+    public bool RescueOnly;
 
-    /// <summary>
-    /// Frontier: Debug mod
-    /// </summary>
-    [DataField]
-    public bool Debug = false;
+    [DataField, AutoNetworkedField]
+    public string Name = string.Empty;
+
+    [DataField, AutoNetworkedField]
+    public ProtoId<StarSystemPrototype>? SystemId;
 }
+
+[Serializable, NetSerializable]
+public sealed class SCMOpenExpeditionsMessage : BoundUserInterfaceMessage;
+
+[Serializable, NetSerializable]
+public sealed record SCMRescueSite(NetEntity Surface, string Planet, bool InRange, string Ship, int Alive, int Critical, int Dead,
+    int Missing, int Evacuated, TimeSpan End, bool Assigned, bool TooLate);
+
+[Serializable, NetSerializable]
+public sealed class SCMRescueReturnMessage(NetEntity surface) : BoundUserInterfaceMessage
+{
+    public readonly NetEntity Surface = surface;
+}
+
+[Serializable, NetSerializable]
+public sealed class SCMRescueMessage(NetEntity surface) : BoundUserInterfaceMessage
+{
+    public readonly NetEntity Surface = surface;
+}
+// SCM-end
 
 [Serializable, NetSerializable]
 public sealed class ClaimSalvageMessage : BoundUserInterfaceMessage
 {
+    public NetEntity? Planet; // SCM
     public ushort Index;
 }
 
@@ -75,12 +93,6 @@ public sealed partial class SalvageExpeditionDataComponent : Component
     public bool Claimed => ActiveMission != 0;
 
     /// <summary>
-    /// Are we actively cooling down from the last salvage mission.
-    /// </summary>
-    [ViewVariables(VVAccess.ReadWrite), DataField("cooldown")]
-    public bool Cooldown = false;
-
-    /// <summary>
     /// Frontier - Allow early finish.
     /// </summary>
     [ViewVariables(VVAccess.ReadWrite), DataField]
@@ -97,6 +109,11 @@ public sealed partial class SalvageExpeditionDataComponent : Component
     public readonly Dictionary<ushort, SalvageMissionParams> Missions = new();
 
     [ViewVariables] public ushort ActiveMission;
+    // SCM-start
+    public EntityUid? OriginPlanet;
+    public string PlanetName = string.Empty;
+    public ProtoId<StarSystemPrototype>? PlanetSystem;
+    // SCM-end
 
     public ushort NextIndex = 1;
 }

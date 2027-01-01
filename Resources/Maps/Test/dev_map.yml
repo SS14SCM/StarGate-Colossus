@@ -4189,6 +4189,15 @@ entities:
       startingCharge: 0
 - proto: ComputerShipyard
   entities:
+  - uid: 671
+    components:
+    - type: Transform
+      pos: -1.5,-11.5
+      parent: 2
+    - type: ApcPowerReceiver
+      powerLoad: 5
+    - type: Battery
+      startingCharge: 0
   - uid: 669
     components:
     - type: Transform
@@ -4204,17 +4213,6 @@ entities:
     components:
     - type: Transform
       pos: -0.5,-11.5
-      parent: 2
-    - type: ApcPowerReceiver
-      powerLoad: 5
-    - type: Battery
-      startingCharge: 0
-- proto: ComputerShipyardExpedition
-  entities:
-  - uid: 671
-    components:
-    - type: Transform
-      pos: -1.5,-11.5
       parent: 2
     - type: ApcPowerReceiver
       powerLoad: 5

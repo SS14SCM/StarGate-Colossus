@@ -375,6 +375,12 @@ public sealed partial class CEZLevelsSystem
             return;
         }
 
+        // SCM-start: the initial expedition approach is guided even for hulls without lift.
+        if (TryComp<SalvageExpeditionComponent>(lowerMap, out var expedition) &&
+            expedition.Shuttle == grid.Owner && expedition.DescentStarted != null && !expedition.Aborted)
+            return;
+        // SCM-end
+
         var progress = zPhys.LocalPosition;
 
         // Convoy-aware bounds: the stack lands on whatever is under its BOTTOM layer
@@ -799,7 +805,7 @@ public sealed partial class CEZLevelsSystem
         // SCM-start
         // A rectangular deck can cover every surface tile in its bounding box.
         if (TryComp<SalvageExpeditionComponent>(mapUid, out var expedition)
-            && expedition.Shuttle == grid.Owner && expedition.CoveredGround.Count != 0)
+            && expedition.LandingFor(grid.Owner) is { CoveredGround.Count: > 0 })
             return true;
         // SCM-end
 

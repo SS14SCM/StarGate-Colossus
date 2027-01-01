@@ -16,6 +16,8 @@ public sealed partial class SalvageFactionPrototype : IPrototype, ISalvageMod
     [DataField("cost")]
     public float Cost { get; private set; } = 0f;
 
+    [DataField] public bool ExtremePlusOnly { get; private set; } // SCM
+
     [ViewVariables(VVAccess.ReadWrite), DataField("groups", required: true)]
     public List<SalvageMobGroup> MobGroups = default!;
 

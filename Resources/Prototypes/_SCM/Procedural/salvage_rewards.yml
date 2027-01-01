@@ -1,0 +1,19 @@
+- type: weightedRandomEntity
+  id: SCMExpeditionRewardExtremePlus
+  weights:
+    SCMSpaceCashExpeditionExtremePlus: 1.0
+
+- type: entity
+  parent: SpaceCashExpedition
+  id: SCMSpaceCashExpeditionExtremePlus
+  name: credits (120,000)
+  categories: [ HideSpawnMenu ]
+  components:
+  - type: SpawnItemsOnUse
+    items:
+    - id: SpaceCash20000
+      amount: 6
+    sound:
+      collection: storageRustle
+  - type: StaticPrice
+    price: 120000

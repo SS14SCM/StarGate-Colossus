@@ -29,7 +29,7 @@
   minPlayers: 0
   stations:
     Kunai:
-      stationProto: StandardFrontierExpeditionVessel # SCM: StandardFrontierVessel > StandardFrontierExpeditionVessel, expeditions with a bought console
+      stationProto: StandardFrontierVessel # SCM
       components:
         - type: StationNameSetup
           mapNameTemplate: 'Kunai MIL{1}'

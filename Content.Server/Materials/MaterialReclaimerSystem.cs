@@ -41,6 +41,7 @@ public sealed partial class MaterialReclaimerSystem : SharedMaterialReclaimerSys
     [Dependency] private SharedBodySystem _body = default!; //bobby
     [Dependency] private PuddleSystem _puddle = default!;
     [Dependency] private SharedMindSystem _mind = default!;
+    [Dependency] private Content.Server._SCM.Botany.SCMFoodFreshnessSystem _freshness = default!; // SCM
     [Dependency] private IAdminLogManager _adminLogger = default!;
 
     /// <inheritdoc/>
@@ -197,6 +198,12 @@ public sealed partial class MaterialReclaimerSystem : SharedMaterialReclaimerSys
 
         if (!Resolve(uid, ref component))
             return;
+
+        // SCM-start: industrial grinders use the material reclaimer path, not the countertop grinder.
+        if (HasComp<Content.Server._SCM.Botany.SCMGrinderCryostasisComponent>(uid)
+            && !_freshness.CanUseIngredient(item))
+            return;
+        // SCM-end
 
         base.Reclaim(uid, item, completion, component);
 

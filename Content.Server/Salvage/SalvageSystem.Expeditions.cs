@@ -26,6 +26,7 @@ using Robust.Shared.Audio;
 using Robust.Shared.CPUJob.JobQueues;
 using Robust.Shared.CPUJob.JobQueues.Queues;
 using Content.Server.Shuttles.Systems;
+using Content.Server.Shuttles.Components; // SCM
 using Content.Shared.Shuttles.Systems; // SCM
 using Content.Server.Station.Systems;
 using Content.Shared.Station.Components;
@@ -49,7 +50,7 @@ public sealed partial class SalvageSystem
      * Handles setup / teardown of salvage expeditions.
      */
 
-    private const int MissionLimit = 5;
+    private const int MissionLimit = 10; // SCM
     [Dependency] private IConfigurationManager _cfgManager = default!; // Frontier
 
     private readonly JobQueue _salvageQueue = new();
@@ -59,7 +60,6 @@ public sealed partial class SalvageSystem
     private const double SalvageJobTime = 0.002;
 
     private float _cooldown;
-    private float _failedCooldown;
 
     // SCM-start
     private static int _expeditionWarmupStarted;
@@ -127,12 +127,21 @@ public sealed partial class SalvageSystem
         }
         // SCM-end
 
-        SubscribeLocalEvent<SalvageExpeditionConsoleComponent, ComponentInit>(OnSalvageConsoleInit);
-        SubscribeLocalEvent<SalvageExpeditionConsoleComponent, EntParentChangedMessage>(OnSalvageConsoleParent);
-        SubscribeLocalEvent<SalvageExpeditionConsoleComponent, ClaimSalvageMessage>(OnSalvageClaimMessage);
+        // SCM-start
+        Subs.BuiEvents<ShuttleConsoleComponent>(ShuttleConsoleUiKey.Key, subs =>
+        {
+            subs.Event<SCMOpenExpeditionsMessage>(OnOpenExpeditions);
+        });
+        Subs.BuiEvents<ShuttleConsoleComponent>(SalvageConsoleUiKey.Expedition, subs =>
+        {
+            subs.Event<SCMRescueMessage>(OnRescue);
+            subs.Event<SCMRescueReturnMessage>(OnRescueReturn);
+            subs.Event<ClaimSalvageMessage>(OnSalvageClaimMessage);
+            subs.Event<FinishSalvageMessage>(OnSalvageFinishMessage);
+        });
+        // SCM-end
         SubscribeLocalEvent<SalvageExpeditionDataComponent, ExpeditionSpawnCompleteEvent>(OnExpeditionSpawnComplete); // Frontier: more gracefully handle expedition generation failures
         SubscribeLocalEvent<SalvageExpeditionDataComponent, ComponentShutdown>(OnExpeditionDataShutdown); // SCM
-        SubscribeLocalEvent<SalvageExpeditionConsoleComponent, FinishSalvageMessage>(OnSalvageFinishMessage); // Frontier: For early finish
 
         SubscribeLocalEvent<SalvageExpeditionComponent, MapInitEvent>(OnExpeditionMapInit);
         // SubscribeLocalEvent<SalvageExpeditionDataComponent, EntityUnpausedEvent>(OnDataUnpaused); // Frontier
@@ -151,7 +160,6 @@ public sealed partial class SalvageSystem
         SubscribeLocalEvent<SalvageStructureComponent, ExaminedEvent>(OnStructureExamine);
 
         Subs.CVar(_cfgManager, CCVars.SalvageExpeditionCooldown, SetCooldownChange, true); // Frontier
-        Subs.CVar(_cfgManager, NFCCVars.SalvageExpeditionFailedCooldown, SetFailedCooldownChange, true); // Frontier
     }
 
     private void OnExpeditionGetState(EntityUid uid, SalvageExpeditionComponent component, ref ComponentGetState args)
@@ -176,7 +184,6 @@ public sealed partial class SalvageSystem
         _salvageJobs.Clear();
         // SCM-end
         _cfgManager.UnsubValueChanged(CCVars.SalvageExpeditionCooldown, SetCooldownChange);
-        _cfgManager.UnsubValueChanged(NFCCVars.SalvageExpeditionFailedCooldown, SetFailedCooldownChange);
     }
     // End Frontier
 
@@ -193,20 +200,6 @@ public sealed partial class SalvageSystem
         }
 
         _cooldown = obj;
-    }
-
-    private void SetFailedCooldownChange(float obj)
-    {
-        var diff = obj - _failedCooldown;
-
-        var query = AllEntityQuery<SalvageExpeditionDataComponent>();
-
-        while (query.MoveNext(out var comp))
-        {
-            comp.NextOffer += TimeSpan.FromSeconds(diff);
-        }
-
-        _failedCooldown = obj;
     }
 
     private void OnExpeditionMapInit(EntityUid uid, SalvageExpeditionComponent component, MapInitEvent args)
@@ -320,7 +313,13 @@ public sealed partial class SalvageSystem
     // External map removal recursively deletes its children before ComponentShutdown. There is no time for FTL.
     private void RescueExpeditionShuttle(EntityUid surface, SalvageExpeditionComponent mission, EntityUid? lostLayer = null)
     {
-        var hull = mission.Shuttle;
+        EvacuateHull(surface, mission, mission.Shuttle, lostLayer);
+        if (mission.Rescuer is { } rescue)
+            EvacuateHull(surface, mission, rescue, lostLayer);
+    }
+
+    private void EvacuateHull(EntityUid surface, SalvageExpeditionComponent mission, EntityUid hull, EntityUid? lostLayer)
+    {
         if (mission.Closing || TerminatingOrDeleted(hull) ||
             !_xformQuery.TryComp(hull, out var xform) || !mission.ContainsMap(surface, xform.MapUid) ||
             lostLayer != null && xform.MapUid != lostLayer ||
@@ -371,16 +370,22 @@ public sealed partial class SalvageSystem
             component.Closing = true;
             component.Aborted = true;
             // A destination can disappear while the shuttle is already in hyperspace.
-            var hull = component.Shuttle;
-            if (TryComp<FTLComponent>(hull, out var flight) && flight.TargetCoordinates.EntityId == uid &&
-                flight.State != FTLState.Cooldown && !TerminatingOrDeleted(hull))
+            RedirectFlight(component.Shuttle);
+            if (component.Rescuer is { } rescue)
+                RedirectFlight(rescue);
+
+            void RedirectFlight(EntityUid hull)
             {
-                if (flight.State == FTLState.Starting)
-                    RemCompDeferred<FTLComponent>(hull);
-                else if (_gridQuery.TryComp(hull, out var grid) && TryFindReturnCoordinates(grid, out var target))
+                if (TryComp<FTLComponent>(hull, out var flight) && flight.TargetCoordinates.EntityId == uid &&
+                    flight.State != FTLState.Cooldown && !TerminatingOrDeleted(hull))
                 {
-                    flight.TargetCoordinates = target;
-                    Dirty(hull, flight);
+                    if (flight.State == FTLState.Starting)
+                        RemCompDeferred<FTLComponent>(hull);
+                    else if (_gridQuery.TryComp(hull, out var grid) && TryFindReturnCoordinates(grid, out var target))
+                    {
+                        flight.TargetCoordinates = target;
+                        Dirty(hull, flight);
+                    }
                 }
             }
 
@@ -436,9 +441,6 @@ public sealed partial class SalvageSystem
             if (comp.NextOffer > currentTime || comp.Claimed)
                 continue;
 
-            if (!HasComp<FTLComponent>(_station.GetLargestGrid((uid, Comp<StationDataComponent>(uid))))) // Frontier
-                comp.Cooldown = false;
-            //comp.NextOffer += TimeSpan.FromSeconds(_cooldown); // Frontier
             comp.NextOffer = currentTime + TimeSpan.FromSeconds(_cooldown); // Frontier
             GenerateMissions(comp);
             UpdateConsoles(uid, comp);
@@ -478,20 +480,19 @@ public sealed partial class SalvageSystem
         if (expedition.Completed)
         {
             Log.Debug($"Completed mission {expedition.MissionParams.MissionType} with seed {expedition.MissionParams.Seed}");
-            component.NextOffer = _timing.CurTime + TimeSpan.FromSeconds(_cooldown);
             Announce(uid, Loc.GetString("salvage-expedition-mission-completed"));
             GiveRewards(expedition);
         }
         else
         {
             Log.Debug($"Failed mission {expedition.MissionParams.MissionType} with seed {expedition.MissionParams.Seed}");
-            component.NextOffer = _timing.CurTime + TimeSpan.FromSeconds(_failedCooldown);
             Announce(uid, Loc.GetString("salvage-expedition-mission-failed"));
         }
 
 
         component.ActiveMission = 0;
-        component.Cooldown = true;
+        component.OriginPlanet = null; // SCM
+        component.NextOffer = _timing.CurTime; // SCM: refresh offers independently of the drive.
         if (shuttle != null) // Frontier
             UpdateConsoles(shuttle.Value, component); // Frontier
     }
@@ -523,22 +524,13 @@ public sealed partial class SalvageSystem
         // Temporarily removed coz it SUCKS
         configs.Remove(SalvageMissionType.Mining);
 
-        // this doesn't support having more missions than types of ratings
-        // but the previous system didn't do that either.
-        var allDifficulties = _missionDifficulties; // Frontier: Enum.GetValues<DifficultyRating>() < _missionDifficulties
-        _random.Shuffle(allDifficulties);
-        var difficulties = allDifficulties.Take(MissionLimit).ToList();
-        // difficulties.Sort(); // Frontier: sort later
-
-        // Frontier: multiple missions per difficulty
-        // If we support more missions than there are accepted types, pick more until you're up to MissionLimit
-        while (difficulties.Count < MissionLimit)
-        {
-            var difficultyIndex = _random.Next(_missionDifficulties.Count);
-            difficulties.Add(_missionDifficulties[difficultyIndex]);
-        }
+        // SCM-start: reserve the last site for the two void factions.
+        var difficulties = new List<DifficultyRating>(_missionDifficulties);
+        while (difficulties.Count < MissionLimit - 1)
+            difficulties.Add(_missionDifficulties[_random.Next(_missionDifficulties.Count)]);
         difficulties.Sort();
-        // End Frontier: multiple missions per difficulty
+        difficulties.Add(DifficultyRating.ExtremePlus);
+        // SCM-end
 
         if (configs.Count == 0)
             return;
@@ -567,11 +559,22 @@ public sealed partial class SalvageSystem
     // SCM-start
     private SalvageExpeditionConsoleState GetState(EntityUid station, SalvageExpeditionDataComponent component)
     {
-        var cooldown = component.Cooldown || !TryComp<StationDataComponent>(station, out var stationData) ||
-                       _station.GetLargestGrid((station, stationData)) is not { Valid: true } grid ||
-                       HasComp<FTLComponent>(grid);
-        return new SalvageExpeditionConsoleState(component.NextOffer, component.Claimed, cooldown,
+        EntityUid? grid = TryComp<StationDataComponent>(station, out var stationData)
+            ? _station.GetLargestGrid((station, stationData))
+            : null;
+        var cooldown = grid is not { Valid: true } || HasComp<FTLComponent>(grid);
+        var state = new SalvageExpeditionConsoleState(component.NextOffer, component.Claimed, cooldown,
             component.CanFinish, component.ActiveMission, component.Missions.Values.ToList());
+        if (grid is { Valid: true } ship && IsMedical(ship))
+        {
+            var planet = component.Claimed ? null : NearestExpeditionPlanet(ship);
+            state.Rescues = RescueSites(planet);
+            if (!component.Claimed && RescueSurface(ship) is { } surface)
+                state.RescueReturn = GetNetEntity(surface);
+            if (!component.Claimed && planet == null)
+                state.Missions.Clear();
+        }
+        return state;
     }
 
     private void SpawnMission(SalvageMissionParams missionParams, SalvageMission mission, EntityUid station, EntityUid shuttle, EntityUid? coordinatesDisk)
@@ -615,10 +618,10 @@ public sealed partial class SalvageSystem
             return;
 
         var palletList = new List<EntityUid>();
-        var pallets = EntityQueryEnumerator<SalvageExpeditionConsoleComponent>(); // Frontier CargoPalletComponent<SalvageExpeditionConsoleComponent
+        var pallets = EntityQueryEnumerator<ShuttleConsoleComponent>(); // SCM
         while (pallets.MoveNext(out var pallet, out var palletComp))
         {
-            if (_station.GetOwningStation(pallet) == comp.Station)
+            if (Transform(pallet).GridUid == comp.Shuttle && _station.GetOwningStation(pallet) == comp.Station) // SCM
             {
                 palletList.Add(pallet);
             }
@@ -639,7 +642,7 @@ public sealed partial class SalvageSystem
         if (component.ActiveMission == ev.MissionIndex && !ev.Success)
         {
             component.ActiveMission = 0;
-            component.Cooldown = false;
+            component.OriginPlanet = null; // SCM
             component.CanFinish = false; // SCM
             component.NextOffer = _timing.CurTime; // SCM
             UpdateConsoles(uid, component);

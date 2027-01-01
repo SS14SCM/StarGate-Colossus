@@ -1,0 +1,129 @@
+- type: salvageFaction
+  id: SCMVoidTSF
+  desc: salvage-faction-scm-void-tsf
+  cost: 8
+  extremePlusOnly: true # SCM
+  groups:
+  - entries:
+    - id: MobVoidBaseTSF
+      amount: 1
+      maxAmount: 3
+  - entries:
+    - id: SCMVoidTSFShotgun
+      amount: 1
+      maxAmount: 3
+  - entries:
+    - id: MobVoidBaseTSFC
+      amount: 1
+      maxAmount: 3
+  configs:
+    DefenseStructure: CrystalMonolithic
+    Mining: SCMVoidTSF
+    Megafauna: MobVoidBaseTSFD
+
+- type: biomeMarkerLayer
+  id: SCMVoidTSF
+  prototype: MobVoidBaseTSF
+
+- type: salvageFaction
+  id: SCMVoidPDV
+  desc: salvage-faction-scm-void-pdv
+  cost: 8
+  extremePlusOnly: true # SCM
+  groups:
+  - entries:
+    - id: MobVoidBasePDV
+      amount: 1
+      maxAmount: 3
+  - entries:
+    - id: SCMVoidPDVShotgun
+      amount: 1
+      maxAmount: 3
+  - entries:
+    - id: MobVoidBasePDVD
+      amount: 1
+      maxAmount: 3
+  configs:
+    DefenseStructure: CrystalMonolithic
+    Mining: SCMVoidPDV
+    Megafauna: MobVoidBasePDVC
+
+- type: biomeMarkerLayer
+  id: SCMVoidPDV
+  prototype: MobVoidBasePDV
+
+- type: entity
+  id: SCMVoidTSFShotgun
+  parent: MobVoidBaseTSFB
+  components:
+  - type: Loadout
+    prototypes:
+    - SCMVoidTSFShotgunGear
+  - type: RechargeBasicEntityAmmo
+    rechargeCooldown: 0.5
+  - type: BasicEntityAmmoProvider
+    proto: Pellet12_gaugeSpread
+  - type: Gun
+    fireRate: 2
+    selectedMode: SemiAuto
+    availableModes:
+    - SemiAuto
+    soundGunshot: /Audio/Weapons/Guns/Gunshots/shotgun.ogg
+
+- type: startingGear
+  id: SCMVoidTSFShotgunGear
+  parent: TSFMCMobGearBWayward
+  equipment:
+    gloves: SCMVoidGlovesEnforcer
+
+- type: entity
+  id: SCMVoidGlovesEnforcer
+  parent: ClothingHandsGlovesColorBlackShotgun
+  suffix: Enforcer
+  components:
+  - type: Clothing
+    clothingVisuals:
+      gloves:
+      - sprite: Clothing/Hands/Gloves/Color/color.rsi
+        state: equipped-HAND
+        color: "#535353"
+      - sprite: Objects/Weapons/Guns/Shotguns/enforcer_inhands_64x.rsi
+        state: wielded-inhand-right
+
+- type: entity
+  id: SCMVoidPDVShotgun
+  parent: MobVoidBasePDVB
+  components:
+  - type: Loadout
+    prototypes:
+    - SCMVoidPDVShotgunGear
+  - type: RechargeBasicEntityAmmo
+    rechargeCooldown: 1
+  - type: BasicEntityAmmoProvider
+    proto: Pellet23x75mmBuckshotSpread
+  - type: Gun
+    fireRate: 1
+    selectedMode: SemiAuto
+    availableModes:
+    - SemiAuto
+    soundGunshot: /Audio/_Mono/Weapons/Guns/SmallArms/Gunshots/bigshotgun_fire.ogg
+
+- type: startingGear
+  id: SCMVoidPDVShotgunGear
+  parent: PDVMobGearBWayward
+  equipment:
+    gloves: SCMVoidGlovesSultan
+
+- type: entity
+  id: SCMVoidGlovesSultan
+  parent: ClothingHandsGlovesColorBlackShotgun
+  suffix: Sultan
+  components:
+  - type: Clothing
+    clothingVisuals:
+      gloves:
+      - sprite: Clothing/Hands/Gloves/Color/color.rsi
+        state: equipped-HAND
+        color: "#535353"
+      - sprite: _SCM/Objects/Weapons/Guns/Shotguns/SultansPulsar_pdv_inhands_64x.rsi
+        state: wielded-inhand-right

@@ -85,6 +85,7 @@
 - type: entity
   id: StandardFrontierVessel
   parent:
+  - BaseStationExpeditions # SCM
   - BaseStation
   - BaseStationJobsSpawning
   - BaseStationRecords
@@ -117,17 +118,15 @@
   components:
   - type: Transform
 
-# region Expedition Shuttles
+# SCM: Compatibility with existing vessel station IDs
 - type: entity
   id: StandardFrontierSecurityExpeditionVessel
   parent:
   - StandardFrontierSecurityVessel
-  - BaseStationExpeditions
   categories: [ HideSpawnMenu ]
 
 - type: entity
   id: StandardFrontierExpeditionVessel
   parent:
   - StandardFrontierVessel
-  - BaseStationExpeditions
   categories: [ HideSpawnMenu ]

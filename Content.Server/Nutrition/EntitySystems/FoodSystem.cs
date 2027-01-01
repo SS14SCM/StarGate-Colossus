@@ -1,3 +1,4 @@
+using Content.Server._SCM.Botany; // SCM
 using Content.Server._SCM.Body; // SCM
 using Content.Server.Body.Components;
 using Content.Server.Body.Systems;
@@ -110,6 +111,9 @@ public sealed partial class FoodSystem : EntitySystem
     /// </summary>
     public (bool Success, bool Handled) TryFeed(EntityUid user, EntityUid target, EntityUid food, FoodComponent foodComp)
     {
+        if (!EntityManager.System<SCMFoodFreshnessSystem>().CanUseIngredient(food)) // SCM
+            return (false, true); // SCM
+
         //Suppresses eating yourself and alive mobs
         if (food == user || (_mobState.IsAlive(food) && foodComp.RequireDead))
             return (false, false);
@@ -233,6 +237,9 @@ public sealed partial class FoodSystem : EntitySystem
     {
         if (args.Cancelled || args.Handled || entity.Comp.Deleted || args.Target == null)
             return;
+
+        if (!EntityManager.System<SCMFoodFreshnessSystem>().CanUseIngredient(entity.Owner)) // SCM
+            return; // SCM
 
         if (!TryComp<BodyComponent>(args.Target.Value, out var body))
             return;

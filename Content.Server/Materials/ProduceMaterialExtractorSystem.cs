@@ -1,4 +1,5 @@
 using System.Linq;
+using Content.Server._SCM.Botany; // SCM
 using Content.Server.Botany.Components;
 using Content.Server.Materials.Components;
 using Content.Server.Power.EntitySystems;
@@ -14,6 +15,7 @@ namespace Content.Server.Materials;
 
 public sealed partial class ProduceMaterialExtractorSystem : EntitySystem
 {
+    [Dependency] private SCMFoodFreshnessSystem _freshness = default!; // SCM
     [Dependency] private AudioSystem _audio = default!;
     [Dependency] private MaterialStorageSystem _materialStorage = default!;
     [Dependency] private SharedSolutionContainerSystem _solutionContainer = default!;
@@ -42,6 +44,9 @@ public sealed partial class ProduceMaterialExtractorSystem : EntitySystem
     // Ronstation PR#323: The old function, crammed into a boolean function to register whether we should play the audio/set the handled args
     private bool TryExtractFromProduce(Entity<ProduceMaterialExtractorComponent> ent, EntityUid used, EntityUid user)
     {
+        if (!_freshness.CanUseIngredient(used)) // SCM
+            return false; // SCM
+
         if (!TryComp<ProduceComponent>(used, out var produce))
             return false;
 

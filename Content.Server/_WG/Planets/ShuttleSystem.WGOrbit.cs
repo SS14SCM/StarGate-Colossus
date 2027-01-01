@@ -21,7 +21,7 @@ public sealed partial class ShuttleSystem
         if (Transform(shuttleUid).MapUid is not { } mapUid)
             return returningFrom != null;
 
-        // Only the mission timer can recall a shuttle, including one hovering between its own layers.
+        // Expedition returns include medical evacuation and the timed recall from any flight layer.
         if (returningFrom is { } surface)
             return !TryComp<SalvageExpeditionComponent>(surface, out var expedition) ||
                    expedition.Closing || !expedition.ContainsMap(surface, mapUid);

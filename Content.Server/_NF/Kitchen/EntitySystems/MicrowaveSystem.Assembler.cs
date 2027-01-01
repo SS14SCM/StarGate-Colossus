@@ -4,7 +4,6 @@ using System.Linq;
 using Content.Server.Kitchen.Components;
 using Content.Server.Power.Components;
 using Content.Shared._NF.Kitchen.Components;
-using Content.Shared.Chemistry.Components.SolutionManager;
 using Content.Shared.FixedPoint;
 using Content.Shared.Kitchen;
 using Content.Shared.Kitchen.Components;
@@ -30,7 +29,10 @@ public sealed partial class MicrowaveSystem : EntitySystem
         foreach (var item in component.Storage.ContainedEntities.ToArray())
         {
             // SCM-start
-            var solidID = GetSolidIngredientId(item, out var stackComp);
+            if (!IsCookIngredientAvailable(component, item))
+                continue;
+
+            var solidID = CookSolidPrototype(item, out var stackComp)?.Id;
             var amountToAdd = stackComp?.Count ?? 1;
             // SCM-end
             if (solidID is null)
@@ -48,20 +50,15 @@ public sealed partial class MicrowaveSystem : EntitySystem
                 solidsDict.Add(solidID, amountToAdd);
             }
 
-            if (!TryComp<SolutionContainerManagerComponent>(item, out var solMan))
+            // SCM-start
+            if (!_solutionContainer.TryGetDrainableSolution(item, out _, out var solution))
                 continue;
-
-            foreach (var (_, soln) in _solutionContainer.EnumerateSolutions((item, solMan)))
+            foreach (var (reagent, quantity) in solution.Contents)
             {
-                var solution = soln.Comp.Solution;
-                foreach (var (reagent, quantity) in solution.Contents)
-                {
-                    if (reagentDict.ContainsKey(reagent.Prototype))
-                        reagentDict[reagent.Prototype] += quantity;
-                    else
-                        reagentDict.Add(reagent.Prototype, quantity);
-                }
+                if (!reagentDict.TryAdd(reagent.Prototype, quantity))
+                    reagentDict[reagent.Prototype] += quantity;
             }
+            // SCM-end
         }
 
         // Check recipes
@@ -84,6 +81,9 @@ public sealed partial class MicrowaveSystem : EntitySystem
         // We're actually microwaving things, run the wzhzhzh checks
         foreach (var item in component.Storage.ContainedEntities.ToArray())
         {
+            if (!IsCookIngredientAvailable(component,item)) // SCM
+                continue; // SCM
+
             var ev = new BeingMicrowavedEvent(uid, user, component.CanHeat, component.CanIrradiate);
             RaiseLocalEvent(item, ev);
 
@@ -106,7 +106,7 @@ public sealed partial class MicrowaveSystem : EntitySystem
                 continue;
             }
 
-            AddComp<ActivelyMicrowavedComponent>(item);
+            AddComp<ActivelyMicrowavedComponent>(item).Microwave = uid; // SCM
         }
 
         _audio.PlayPvs(component.StartCookingSound, uid);

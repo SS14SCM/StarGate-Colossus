@@ -8,22 +8,6 @@
   - type: Flatpack
     entity: ChemDispenser
 
-- type: entity
-  parent: BaseNFFlatpack
-  id: ComputerSalvageExpeditionFlatpack
-  name: salvage expedition console flatpack
-  description: A flatpack used for constructing an savege expedition console.
-  components:
-  # SCM-start: contextual guidebook route.
-  - type: GuideHelp
-    guides:
-    - Expeditions
-  # SCM-end
-  - type: Flatpack
-    entity: ComputerSalvageExpedition
-  - type: StaticPrice
-    price: 6000
-
 # Colossus R&D server flatpack
 - type: entity
   parent: BaseNFFlatpack

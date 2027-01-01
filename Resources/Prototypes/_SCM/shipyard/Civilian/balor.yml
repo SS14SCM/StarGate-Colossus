@@ -22,7 +22,7 @@
   minPlayers: 0
   stations:
     Balor:
-      stationProto: StandardFrontierVessel # no expeditions for the Balor, even with a bought console
+      stationProto: StandardFrontierVessel # SCM
       components:
         - type: StationNameSetup
           mapNameTemplate: 'Balor MIL{1}'

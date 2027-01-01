@@ -1,3 +1,4 @@
+using Content.Server.Botany; // SCM
 using Content.Server.Botany.Components;
 using Content.Shared.Atmos;
 using Content.Shared.EntityEffects;
@@ -25,40 +26,11 @@ public sealed partial class PlantMutateExudeGasses : EntityEffect
         if (plantholder.Seed == null)
             return;
 
-        // Frontier, Funky: List of gasses
-        Gas[] gasList =
-        {
-          Gas.Oxygen,
-          Gas.Nitrogen,
-          Gas.CarbonDioxide,
-          Gas.NitrousOxide,
-          Gas.Ammonia,
-          Gas.Plasma,
-          Gas.WaterVapor,
-          //Gas.Tritium,
-          //Gas.Frezon,
-          //Gas.BZ,
-          //Gas.Healium,
-          //Gas.Nitrium,
-		  //Gas.Pluoxium,
-        };
-        // End Frontier, Funky: List of gasses
-
+        // SCM-start: bounded/reversible Lagoon gas gene mutation.
         var random = IoCManager.Resolve<IRobustRandom>();
-        var gasses = plantholder.Seed.ExudeGasses;
-
-        // Add a random amount of a random gas to this gas dictionary
-        float amount = random.NextFloat(MinValue, MaxValue);
-        //Gas gas = random.Pick(Enum.GetValues(typeof(Gas)).Cast<Gas>().ToList()); // Frontier
-        Gas gas = random.Pick(gasList); // Frontier
-        if (gasses.ContainsKey(gas))
-        {
-            gasses[gas] += amount;
-        }
-        else
-        {
-            gasses.Add(gas, amount);
-        }
+        PlantGasMutationRules.Mutate(plantholder.Seed.ExudeGasses, true,
+            random.NextFloat(MinValue, MaxValue), random.Prob(0.5f), random.Prob(0.5f), random.Next);
+        // SCM-end
     }
 
     protected override string? ReagentEffectGuidebookText(IPrototypeManager prototype, IEntitySystemManager entSys)
@@ -84,40 +56,11 @@ public sealed partial class PlantMutateConsumeGasses : EntityEffect
         if (plantholder.Seed == null)
             return;
 
-        // Frontier: List of gasses
-        Gas[] gasList =
-        {
-          Gas.Oxygen,
-          Gas.Nitrogen,
-          Gas.CarbonDioxide,
-          Gas.NitrousOxide,
-          Gas.Ammonia,
-          Gas.Plasma,
-          Gas.WaterVapor,
-          //Gas.Tritium,
-          //Gas.Frezon,
-          //Gas.BZ,
-          //Gas.Healium,
-          //Gas.Nitrium,
-		  //Gas.Pluoxium,
-        };
-        // End Frontier: List of gasses
-
+        // SCM-start: bounded/reversible Lagoon gas gene mutation.
         var random = IoCManager.Resolve<IRobustRandom>();
-        var gasses = plantholder.Seed.ConsumeGasses;
-
-        // Add a random amount of a random gas to this gas dictionary
-        float amount = random.NextFloat(MinValue, MaxValue);
-        //Gas gas = random.Pick(Enum.GetValues(typeof(Gas)).Cast<Gas>().ToList()); // Frontier
-        Gas gas = random.Pick(gasList); // Frontier
-        if (gasses.ContainsKey(gas))
-        {
-            gasses[gas] += amount;
-        }
-        else
-        {
-            gasses.Add(gas, amount);
-        }
+        PlantGasMutationRules.Mutate(plantholder.Seed.ConsumeGasses, false,
+            random.NextFloat(MinValue, MaxValue), random.Prob(0.5f), random.Prob(0.5f), random.Next);
+        // SCM-end
     }
 
     protected override string? ReagentEffectGuidebookText(IPrototypeManager prototype, IEntitySystemManager entSys)

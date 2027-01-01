@@ -71,7 +71,7 @@ public sealed partial class GuideNavigationUI : BoxContainer, IDocumentTag
                 "weapons" => "Открыть учебное управление орудиями",
                 "research" => "Открыть учебный РНД",
                 "delivery" => "Открыть ColossDelivery — приложение курьера",
-                _ => "Открыть учебную консоль экспедиций",
+                _ => "Открыть учебный список экспедиций", // SCM
             },
             HorizontalExpand = true,
         };
@@ -262,7 +262,7 @@ public sealed partial class GuideNavigationUI : BoxContainer, IDocumentTag
     {
         var window = new SalvageExpeditionWindow();
         _window = window;
-        window.Title = "Учебная консоль — экспедиции";
+        window.Title = "Учебная планетарная экспедиция"; // SCM
         var state = new SalvageExpeditionConsoleState(_timing.CurTime, false, false, false, 0,
             new List<SalvageMissionParams>
             {
@@ -271,12 +271,10 @@ public sealed partial class GuideNavigationUI : BoxContainer, IDocumentTag
             });
         window.UpdateState(state);
         var panel = AddInstructions(window,
-            "Сравните сложность, цель, противников, длительность, биом и модификаторы двух примеров. " +
-            "Нажмите принятие задания: выбор появится только в учебной строке ниже.");
+            "Выберите район на схеме или в списке. Сравните цели, противников и условия высадки. " +
+            "Учебная кнопка вылета покажет выбор в строке ниже.");
         var selected = new Label { Text = "Учебное задание ещё не выбрано." };
         panel.AddChild(selected);
-        // Do not call UpdateState again: the native window attaches its Finish handler
-        // on each update. Keep this teaching example to one update and one local callback.
         window.ClaimMission += index => selected.Text = $"Выбрано учебное задание №{index}. Диск координат и экспедиция не создаются.";
     }
 

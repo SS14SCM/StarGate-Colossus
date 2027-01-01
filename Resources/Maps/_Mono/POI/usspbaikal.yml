@@ -29026,21 +29026,19 @@ entities:
       startingCharge: 0
 - proto: ComputerShipyard
   entities:
-  - uid: 4239
+  - uid: 4240
     components:
     - type: Transform
-      pos: 72.5,81.5
+      pos: 74.5,81.5
       parent: 1
     - type: ApcPowerReceiver
       powerLoad: 5
     - type: Battery
       startingCharge: 0
-- proto: ComputerShipyardExpedition
-  entities:
-  - uid: 4240
+  - uid: 4239
     components:
     - type: Transform
-      pos: 74.5,81.5
+      pos: 72.5,81.5
       parent: 1
     - type: ApcPowerReceiver
       powerLoad: 5
@@ -29209,27 +29207,6 @@ entities:
       startingCharge: 0
 - proto: ComputerTabletopShipyard
   entities:
-  - uid: 4254
-    components:
-    - type: Transform
-      pos: 39.5,81.5
-      parent: 1
-    - type: ApcPowerReceiver
-      powerLoad: 5
-    - type: Battery
-      startingCharge: 0
-  - uid: 4255
-    components:
-    - type: Transform
-      rot: 3.141592653589793 rad
-      pos: 39.5,77.5
-      parent: 1
-    - type: ApcPowerReceiver
-      powerLoad: 5
-    - type: Battery
-      startingCharge: 0
-- proto: ComputerTabletopShipyardExpedition
-  entities:
   - uid: 4256
     components:
     - type: Transform
@@ -29244,6 +29221,25 @@ entities:
     - type: Transform
       rot: 3.141592653589793 rad
       pos: 41.5,77.5
+      parent: 1
+    - type: ApcPowerReceiver
+      powerLoad: 5
+    - type: Battery
+      startingCharge: 0
+  - uid: 4254
+    components:
+    - type: Transform
+      pos: 39.5,81.5
+      parent: 1
+    - type: ApcPowerReceiver
+      powerLoad: 5
+    - type: Battery
+      startingCharge: 0
+  - uid: 4255
+    components:
+    - type: Transform
+      rot: 3.141592653589793 rad
+      pos: 39.5,77.5
       parent: 1
     - type: ApcPowerReceiver
       powerLoad: 5

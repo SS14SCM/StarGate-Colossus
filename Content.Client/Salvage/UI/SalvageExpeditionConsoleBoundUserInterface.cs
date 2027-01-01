@@ -18,15 +18,18 @@ public sealed class SalvageExpeditionConsoleBoundUserInterface : BoundUserInterf
     {
         base.Open();
         _window = this.CreateWindowCenteredLeft<SalvageExpeditionWindow>(); // Frontier: OfferingWindow<SalvageExpeditionWindow
-        _window.Title = Loc.GetString("salvage-expedition-window-title");
+        _window.SetPlanet(Owner); // SCM
         // Frontier: handlers
         _window.ClaimMission += index =>
         {
             SendMessage(new ClaimSalvageMessage()
             {
                 Index = index,
+                Planet = EntMan.GetComponentOrNull<SCMExpeditionTargetComponent>(Owner)?.Planet, // SCM
             });
         };
+        _window.ReturnRescue += surface => SendMessage(new SCMRescueReturnMessage(surface)); // SCM
+        _window.Rescue += surface => SendMessage(new SCMRescueMessage(surface)); // SCM
         _window.FinishMission += () => SendMessage(new FinishSalvageMessage());
         // End Frontier
     }

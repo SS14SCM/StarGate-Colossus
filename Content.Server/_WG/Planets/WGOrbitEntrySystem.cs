@@ -23,6 +23,8 @@ public sealed partial class WGOrbitEntrySystem : EntitySystem
     [Dependency] private SharedTransformSystem _transform = default!;
     [Dependency] private WGPlanetHopSystem _hop = default!;
 
+    [Dependency] private Content.Server.Salvage.SalvageSystem _salvage = default!; // SCM
+
     private static readonly TimeSpan RefreshInterval = TimeSpan.FromSeconds(1);
 
     // The countdown shows whole seconds.
@@ -93,6 +95,7 @@ public sealed partial class WGOrbitEntrySystem : EntitySystem
         while (consoles.MoveNext(out var uid, out _, out var xform))
         {
             RefreshConsole(uid, xform);
+            _salvage.RefreshExpeditionTarget(uid, xform.GridUid); // SCM
         }
     }
 

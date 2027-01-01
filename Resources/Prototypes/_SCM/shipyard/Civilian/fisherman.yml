@@ -22,7 +22,7 @@
   minPlayers: 0
   stations:
     Fisherman:
-      stationProto: StandardFrontierExpeditionVessel # SCM: StandardFrontierVessel > StandardFrontierExpeditionVessel, expeditions with a bought console
+      stationProto: StandardFrontierVessel # SCM
       components:
         - type: StationNameSetup
           mapNameTemplate: 'Fisherman CIV{1}'

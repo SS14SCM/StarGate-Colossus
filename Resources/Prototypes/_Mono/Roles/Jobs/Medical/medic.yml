@@ -49,6 +49,13 @@
         SpeedModifier: 1.75
       - type: ChatRank
         rank: md-medic
+  # SCM-start
+  - !type:AddImplantSpecial
+    implants: [ SCMMedicalCenterTrackingImplant ]
+  - !type:AddLanguageSpecial
+    languagesSpoken: [ SCMClinicalLatin ]
+    languagesUnderstood: [ SCMClinicalLatin ]
+  # SCM-end
   - !type:GiveItemOnHolidaySpecial
     holiday: FrontierBirthday
     prototype: FrontierBirthdayGift

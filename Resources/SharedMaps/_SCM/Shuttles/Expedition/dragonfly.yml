@@ -3197,7 +3197,7 @@ entities:
       powerLoad: 5
     - type: Battery
       startingCharge: 0
-- proto: ComputerTabletopSalvageExpedition
+- proto: ComputerTabletopRadar
   entities:
   - uid: 449
     components:

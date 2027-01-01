@@ -15,8 +15,7 @@ public enum ShipyardConsoleUiKey : byte
     Security,
     Syndicate,
     BlackMarket,
-    Expedition,
-    Scrap,
+    Scrap = 5, // SCM: keep the remaining UI keys stable
     Sr,
     Medical,
     // Mono start

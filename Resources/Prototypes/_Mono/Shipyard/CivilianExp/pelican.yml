@@ -6,7 +6,7 @@
   locDescription: vessel-pelican-desc # SCM
   price: 134900 # SCM: 282000 > 129000 > 134900, capital walls, appraised at ~116608
   category: Large
-  group: Expedition
+  group: Shipyard # SCM
   shuttlePath: /SharedMaps/_Mono/Shuttles/CivilianExp/pelican.yml
   guidebookPage: null
   class:

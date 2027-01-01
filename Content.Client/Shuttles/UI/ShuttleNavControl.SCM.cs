@@ -34,7 +34,8 @@ public partial class ShuttleNavControl
                 EntManager.TryGetComponent(transit.UpperMap, out flightZone);
         }
 
-        if (flightZone != null)
+        if (flightZone != null && (!ShowPlanetTerrain ||
+            !EntManager.HasComponent<Content.Shared._WG.PlanetMap.WGPlanetMapComponent>(mapUid)))
         {
             handle.DrawCircle(Vector2.Transform(flightZone.Center, worldToView),
                 ExpeditionFlightZoneComponent.Radius * viewScale, WgMapEdgeColour, false);

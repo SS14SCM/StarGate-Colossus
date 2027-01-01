@@ -1,4 +1,4 @@
-es-gun-attachments-ui-title-fmt = Модификации {CAPITALIZE($gun)}
+﻿es-gun-attachments-ui-title-fmt = Модификации {CAPITALIZE($gun)}
 es-gun-attachments-ui-label-slot-name = [bold]{CAPITALIZE($slot)}:[/bold]
 es-gun-attachments-ui-button-slot-fill = {CAPITALIZE($attachment)}
 es-gun-attachments-ui-button-slot-fill-none = Пусто
@@ -18,3 +18,13 @@ es-gun-attachments-inspect-modifier-recovery-wield = - Влияет на бон�
 es-gun-attachments-inspect-modifier-recoil-wield = - Влияет на бонус увеличения отдачи в руках на [bold][color={ $color }]{ NATURALFIXED($modifier, 2) }x[/color][/bold].
 es-gun-attachments-inspect-modifier-minspread-wield = - Влияет на бонус минимального разброса в руках на [bold][color={ $color }]{ NATURALFIXED($modifier, 2) }x[/color][/bold].
 es-gun-attachments-inspect-modifier-maxspread-wield = - Влияет на бонус максимального разброса в руках на [bold][color={ $color }]{ NATURALFIXED($modifier, 2) }x[/color][/bold].
+
+scm-gun-install = Установить
+scm-gun-remove = Снять
+scm-gun-held = В руке: { $module }
+scm-gun-empty-hand = В активной руке нет модуля
+scm-gun-hint = Для установки возьмите модуль в активную руку.
+scm-gun-incompatible = Этот модуль не подходит к оружию.
+scm-gun-ready = Выберите подходящее крепление.
+scm-gun-occupied = Сначала снимите установленный модуль.
+scm-gun-full = Для снятия освободите руку.

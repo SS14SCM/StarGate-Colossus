@@ -41,12 +41,16 @@ public partial record struct ESGunAttachmentSlot
     public EntityWhitelist Whitelist = new();
 }
 
+// SCM-start
+// SCM-start
 [Serializable, NetSerializable]
-public sealed class ESAttachableGunModifySlotEvent(NetEntity gun, int slotIndex) : EntityEventArgs
+public sealed class ESAttachableGunModifySlotEvent(int slotIndex, NetEntity module, bool remove) : BoundUserInterfaceMessage
 {
-    public NetEntity Gun = gun;
-    public int SlotIndex = slotIndex;
+    public readonly int SlotIndex = slotIndex;
+    public readonly NetEntity Module = module;
+    public readonly bool Remove = remove;
 }
+// SCM-end
 
 [Serializable, NetSerializable]
 public enum ESAttachableGunUiKey : byte

@@ -8,7 +8,5 @@ ent-ComputerTabletopShipyardNfsd = { ent-ComputerShipyardNfsd }
     .desc = { ent-ComputerShipyardNfsd.desc }
 ent-ComputerTabletopShipyardBlackMarket = { ent-ComputerShipyardBlackMarket }
     .desc = { ent-ComputerShipyardBlackMarket.desc }
-ent-ComputerTabletopShipyardExpedition = { ent-ComputerShipyardExpedition }
-    .desc = { ent-ComputerShipyardExpedition.desc }
 ent-ComputerTabletopShipyardScrap = { ent-ComputerShipyardScrap }
     .desc = { ent-ComputerShipyardScrap.desc }

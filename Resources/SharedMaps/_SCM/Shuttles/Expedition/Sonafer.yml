@@ -1770,6 +1770,15 @@ entities:
       powerLoad: 5
     - type: Battery
       startingCharge: 0
+  - uid: 259
+    components:
+    - type: Transform
+      parent: 1
+      pos: -0.5,7.5
+    - type: ApcPowerReceiver
+      powerLoad: 5
+    - type: Battery
+      startingCharge: 0
 - proto: ComputerTabletopResearchAndDevelopment
   entities:
   - uid: 258
@@ -1777,17 +1786,6 @@ entities:
     - type: Transform
       parent: 1
       pos: 2.5,5.5
-    - type: ApcPowerReceiver
-      powerLoad: 5
-    - type: Battery
-      startingCharge: 0
-- proto: ComputerTabletopSalvageExpedition
-  entities:
-  - uid: 259
-    components:
-    - type: Transform
-      parent: 1
-      pos: -0.5,7.5
     - type: ApcPowerReceiver
       powerLoad: 5
     - type: Battery

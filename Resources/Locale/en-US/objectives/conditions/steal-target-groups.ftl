@@ -34,7 +34,6 @@ steal-target-groups-clothing-headset-alt-medical = chief medical officer's over-
 steal-target-groups-research-and-development-server-machine-circuitboard = R&D server machine board
 steal-target-groups-fire-axe = fireaxe
 steal-target-groups-ame-part-flatpack =  AME flatpack
-steal-target-groups-salvage-expeditions-computer-circuitboard = salvage expeditions computer board
 steal-target-groups-cargo-shuttle-console-circuitboard = cargo shuttle console board
 steal-target-groups-clothing-eyes-hud-beer = beer goggles
 steal-target-groups-bible = bible

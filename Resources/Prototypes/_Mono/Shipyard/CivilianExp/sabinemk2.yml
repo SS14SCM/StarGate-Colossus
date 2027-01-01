@@ -12,7 +12,7 @@
   locDescription: vessel-sabinemk2-desc # SCM
   price: 50000 # SCM: 77586 > 50000, appraised at ~42918
   category: Large
-  group: Expedition
+  group: Shipyard # SCM
   access: Mercenary
   shuttlePath: /SharedMaps/_Mono/Shuttles/CivilianExp/sabinemk2.yml
   guidebookPage: Null

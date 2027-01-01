@@ -38,6 +38,10 @@
   guides:
   - ColossusMedicalFaction # SCM: Caelestinus > ColossusMedicalFaction
   special:
+  # SCM-start
+  - !type:AddImplantSpecial
+    implants: [ SCMMedicalCenterTrackingImplant ]
+  # SCM-end
 # - !type:AddImplantSpecial
 #   implants: [ MindShieldImplant ] # Mono - remove TSFMC implants
   - !type:AddComponentSpecial
@@ -56,8 +60,10 @@
   - !type:AddLanguageSpecial # SCM
     languagesSpoken:
     - Freespeak
+    - SCMClinicalLatin # SCM
     languagesUnderstood:
     - Freespeak
+    - SCMClinicalLatin # SCM
 
 - type: startingGear
   id: DocGear

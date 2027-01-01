@@ -1,0 +1,33 @@
+- type: language
+  id: SCMClinicalLatin
+  isVisibleLanguage: true
+  speech:
+    color: "#54E3CB"
+  obfuscation: !type:SyllableObfuscation
+    minSyllables: 1
+    maxSyllables: 3
+    replacement:
+    - cor
+    - pul
+    - mo
+    - vas
+    - ner
+    - vus
+    - car
+    - dia
+    - tis
+    - san
+    - guis
+    - os
+    - sis
+    - mus
+    - cu
+    - lus
+    - ar
+    - te
+    - ria
+    - ven
+    - ae
+    - um
+    - is
+    - us

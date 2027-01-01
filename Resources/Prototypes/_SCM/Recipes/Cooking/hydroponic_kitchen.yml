@@ -1,0 +1,38 @@
+- type: microwaveMealRecipe
+  id: SCMRecipeCarrotAppleSlaw
+  name: scm-kitchen-recipe-carrot-apple-slaw
+  result: SCMFoodCarrotAppleSlaw
+  time: 5
+  group: Salad
+  recipeType: [Assembler]
+  solids:
+    FoodBowlBig: 1
+    FoodCarrot: 1
+    FoodApple: 1
+
+- type: microwaveMealRecipe
+  id: SCMRecipeCornPotatoChowder
+  name: scm-kitchen-recipe-corn-potato-chowder
+  result: SCMFoodCornPotatoChowder
+  time: 10
+  group: Soup
+  recipeType: [Microwave, Oven]
+  reagents:
+    Water: 10
+  solids:
+    FoodBowlBig: 1
+    FoodPotato: 1
+    FoodCorn: 1
+
+- type: microwaveMealRecipe
+  id: SCMRecipeRoastedEggplantSpread
+  name: scm-kitchen-recipe-roasted-eggplant-spread
+  result: SCMFoodRoastedEggplantSpread
+  time: 15
+  group: Savory
+  recipeType: [Oven]
+  solids:
+    FoodBowlBig: 1
+    FoodEggplant: 1
+    FoodTomato: 1
+    FoodOnion: 1

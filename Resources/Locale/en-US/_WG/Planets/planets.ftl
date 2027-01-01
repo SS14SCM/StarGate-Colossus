@@ -16,6 +16,8 @@ wg-planet-verda-surface = Verda
 wg-shuttle-console-in-transit = Cannot engage FTL while changing altitude.
 
 ## Shuttle console orbit controls
+scm-expedition-planet = Expeditions • { $planet }
+scm-expedition-current = Current expedition
 wg-shuttle-console-enter-orbit = Enter orbit: { $planet }
 wg-shuttle-console-leave-orbit = Leave orbit: { $planet }
 wg-shuttle-console-orbit-none = No planet in range

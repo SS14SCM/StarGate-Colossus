@@ -350,4 +350,3 @@
       children:
       - id: MachineGCSMediumCircuitboard
       - id: RadarConsoleCircuitboard
-      #- id: SalvageExpeditionsComputerCircuitboard #Needs to be sorted out first

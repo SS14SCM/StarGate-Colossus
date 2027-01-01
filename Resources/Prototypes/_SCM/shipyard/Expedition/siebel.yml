@@ -9,7 +9,7 @@
   description: vessel-siebel-desc # SCM-locale
   price: 173000 # appraised at ~149881
   category: Medium
-  group: Expedition
+  group: Shipyard # SCM
   access: Mercenary
   shuttlePath: /SharedMaps/_SCM/Shuttles/Expedition/siebel.yml
   guidebookPage: null

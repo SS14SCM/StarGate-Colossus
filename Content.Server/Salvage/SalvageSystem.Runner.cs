@@ -6,6 +6,7 @@ using Content.Server.Shuttles.Components;
 using Content.Server.Shuttles.Events;
 using Content.Shared.Chat;
 using Content.Shared.Mobs.Components;
+using Content.Shared.Salvage; // SCM
 using Content.Shared.Salvage.Expeditions;
 using Robust.Shared.Map;
 using Content.Shared.Shuttles.Components;
@@ -14,6 +15,7 @@ using Robust.Shared.Map.Components;
 using Robust.Shared.Player;
 using Robust.Shared.Utility;
 // SCM-start
+using Content.Shared.Maps;
 using Content.Server._NF.Salvage;
 using Content.Server._CE.ZLevels.Core;
 using Content.Shared._CE.ZLevels.Core.Components;
@@ -35,6 +37,7 @@ public sealed partial class SalvageSystem
      */
 
     [Dependency] private GameTicker _gameTicker = default!;
+    [Dependency] private TurfSystem _turf = default!; // SCM
     [Dependency] private WGLandingSurveySystem _landingSurvey = default!; // SCM
     [Dependency] private ExpeditionHudSystem _expeditionHud = default!; // SCM
     [Dependency] private GradualMapDeletionSystem _gradualMapDeletion = default!; // SCM
@@ -66,18 +69,18 @@ public sealed partial class SalvageSystem
     private void OnExpeditionGridMoved(Entity<ShuttleComponent> grid, ref EntParentChangedMessage args)
     {
         if (args.OldParent is { } old && TryComp<SalvageExpeditionComponent>(old, out var previous) &&
-            previous.Shuttle == grid.Owner && previous.CoveredGround.Count != 0 &&
+            previous.LandingFor(grid.Owner) is { CoveredGround.Count: > 0 } oldLanding &&
             !previous.Closing && !TerminatingOrDeleted(old) && TryComp<MapGridComponent>(old, out var terrain))
         {
             // Restore the surface before the crew can walk into the vacated footprint.
-            RestoreExpeditionGround((old, terrain), previous);
+            RestoreExpeditionGround((old, terrain), oldLanding);
         }
 
         if (args.Transform.MapUid is { } ground && TryComp<SalvageExpeditionComponent>(ground, out var landed) &&
-            landed.Shuttle == grid.Owner && landed.Airspace != null && !landed.Closing &&
+            landed.LandingFor(grid.Owner) is { } landing && landed.Airspace != null && !landed.Closing &&
             TryComp<BiomeComponent>(ground, out var biome) && TryComp<MapGridComponent>(ground, out var surfaceGrid) &&
             TryComp<MapGridComponent>(grid.Owner, out var hull))
-            PrepareExpeditionLanding((grid.Owner, hull), (ground, surfaceGrid), biome, landed);
+            PrepareExpeditionLanding((grid.Owner, hull), (ground, surfaceGrid), biome, landing);
 
         if (Transform(grid).MapUid is not { } map || !TryComp<CEZTransitMapComponent>(map, out var transit) ||
             transit.LowerMap is not { } surface || !TryComp<SalvageExpeditionComponent>(surface, out var expedition) ||
@@ -86,30 +89,53 @@ public sealed partial class SalvageSystem
             return;
 
         _expeditionHud.PublishLayer(surface, map);
+        EntityManager.System<Content.Server._WG.PlanetMap.WGPlanetMapSystem>().ShareExpeditionMap(surface, map); // SCM
         if (expedition.Stream != null && expedition.EndTime > _timing.CurTime)
             PlayExpeditionSong(map, expedition, expedition.SongLength - (expedition.EndTime - _timing.CurTime));
     }
 
-    private void RestoreExpeditionGround(Entity<MapGridComponent> ground, SalvageExpeditionComponent expedition)
+    private void RestoreExpeditionGround(Entity<MapGridComponent> ground, SalvageExpeditionComponent.SCMLanding landing)
     {
-        var changes = new List<(Vector2i, Tile)>(expedition.CoveredGround.Count);
-        foreach (var (index, original) in expedition.CoveredGround)
+        var changes = new List<(Vector2i, Tile)>(landing.CoveredGround.Count);
+        foreach (var (index, original) in landing.CoveredGround)
         {
             if (!_mapSystem.TryGetTile(ground.Comp, index, out var current) || current.IsEmpty)
                 changes.Add((index, original));
         }
 
         _mapSystem.SetTiles(ground, ground.Comp, changes);
-        expedition.CoveredGround.Clear();
+        landing.CoveredGround.Clear();
+    }
+
+    // A ground cell can straddle multiple deck tiles after a skid or rotation.
+    private bool HasSolidDeck(Entity<MapGridComponent> hull, Matrix3x2 groundToHull, Vector2i index)
+    {
+        const float inset = 0.001f;
+        for (var x = 0; x <= 1; x++)
+        for (var y = 0; y <= 1; y++)
+        {
+            var point = (Vector2) index + new Vector2(x == 0 ? inset : 1 - inset, y == 0 ? inset : 1 - inset);
+            var local = Vector2.Transform(point, groundToHull).Floored();
+            if (!_mapSystem.TryGetTile(hull.Comp, local, out var tile) || tile.IsEmpty)
+                return false;
+
+            var def = _turf.GetContentTileDefinition(tile);
+            var vertices = def.Vertices;
+            if (def.Transparent || !vertices.Contains(Vector2.Zero) || !vertices.Contains(Vector2.One) ||
+                !vertices.Contains(Vector2.UnitX) || !vertices.Contains(Vector2.UnitY))
+                return false;
+        }
+
+        return true;
     }
 
     private void PrepareExpeditionLanding(Entity<MapGridComponent> hull, Entity<MapGridComponent> ground,
-        BiomeComponent biome, SalvageExpeditionComponent expedition)
+        BiomeComponent biome, SalvageExpeditionComponent.SCMLanding landing)
     {
         var xform = Transform(hull);
-        expedition.LandingPosition = xform.LocalPosition;
-        expedition.LandingRotation = xform.LocalRotation;
-        expedition.LandingMoving = false;
+        landing.LandingPosition = xform.LocalPosition;
+        landing.LandingRotation = xform.LocalRotation;
+        landing.LandingMoving = false;
         var footprint = new HashSet<Vector2i>();
         _landingSurvey.GetFootprint(hull, ground, footprint);
         var clear = new HashSet<Vector2i>();
@@ -119,6 +145,9 @@ public sealed partial class SalvageSystem
             for (var y = -1; y <= 1; y++)
                 clear.Add(index + new Vector2i(x, y));
         }
+
+        var groundToHull = Matrix3x2.CreateScale(ground.Comp.TileSize) * _transform.GetWorldMatrix(ground) *
+                           _transform.GetInvWorldMatrix(hull) * Matrix3x2.CreateScale(1f / hull.Comp.TileSize);
 
         // Keep the biome loader and pending markers off the deck and its one-tile border.
         var changes = new List<(Vector2i, Tile)>();
@@ -144,11 +173,16 @@ public sealed partial class SalvageSystem
 
             if (footprint.Contains(index))
             {
-                expedition.CoveredGround.Add(index, tile.Value);
-                if (exists)
-                    changes.Add((index, Tile.Empty));
+                landing.CoveredGround.Add(index, tile.Value);
+                if (HasSolidDeck(hull, groundToHull, index))
+                {
+                    if (exists)
+                        changes.Add((index, Tile.Empty));
+                    continue;
+                }
             }
-            else if (!exists)
+
+            if (!exists)
                 changes.Add((index, tile.Value));
         }
 
@@ -157,30 +191,29 @@ public sealed partial class SalvageSystem
     }
 
     // Reveal the old surface as soon as the hull skids. Only cut out a new footprint once it settles.
-    private void UpdateExpeditionLanding(EntityUid surface, SalvageExpeditionComponent expedition)
+    private void UpdateExpeditionLanding(EntityUid surface, EntityUid ship, SalvageExpeditionComponent.SCMLanding landing)
     {
-        if (expedition.CoveredGround.Count == 0 && !expedition.LandingMoving)
+        if (landing.CoveredGround.Count == 0 && !landing.LandingMoving)
             return;
 
-        var ship = expedition.Shuttle;
         var landed = _xformQuery.TryComp(ship, out var xform) && xform.MapUid == surface;
-        if (landed && expedition.LandingPosition == xform!.LocalPosition &&
-            expedition.LandingRotation == xform.LocalRotation)
+        if (landed && landing.LandingPosition == xform!.LocalPosition &&
+            landing.LandingRotation == xform.LocalRotation)
         {
-            if (expedition.LandingMoving && _gridQuery.TryComp(ship, out var hull) &&
+            if (landing.LandingMoving && _gridQuery.TryComp(ship, out var hull) &&
                 _gridQuery.TryComp(surface, out var ground) && TryComp<BiomeComponent>(surface, out var biome))
-                PrepareExpeditionLanding((ship, hull), (surface, ground), biome, expedition);
+                PrepareExpeditionLanding((ship, hull), (surface, ground), biome, landing);
             return;
         }
 
-        if (expedition.CoveredGround.Count != 0 && _gridQuery.TryComp(surface, out var terrain))
-            RestoreExpeditionGround((surface, terrain), expedition);
+        if (landing.CoveredGround.Count != 0 && _gridQuery.TryComp(surface, out var terrain))
+            RestoreExpeditionGround((surface, terrain), landing);
 
-        expedition.LandingMoving = landed;
+        landing.LandingMoving = landed;
         if (landed)
         {
-            expedition.LandingPosition = xform!.LocalPosition;
-            expedition.LandingRotation = xform.LocalRotation;
+            landing.LandingPosition = xform!.LocalPosition;
+            landing.LandingRotation = xform.LocalRotation;
         }
     }
 
@@ -190,7 +223,8 @@ public sealed partial class SalvageSystem
             return;
 
         // A normal transit is empty by now. External deletion can still have the crew aboard.
-        if (_xformQuery.TryComp(expedition.Shuttle, out var hull) && hull.MapUid == transit.Owner)
+        if (_xformQuery.TryComp(expedition.Shuttle, out var hull) && hull.MapUid == transit.Owner ||
+            _xformQuery.TryComp(expedition.Rescuer, out var medic) && medic.MapUid == transit.Owner)
         {
             RescueExpeditionShuttle(surface, expedition, transit.Owner);
             OnExpeditionLayerLost(surface, transit.Owner);
@@ -248,7 +282,7 @@ public sealed partial class SalvageSystem
             return;
         }
 
-        // Only one shuttle can occupy an expedition.
+        // SCM: rescue flights also use explicit coordinates. Keep the public destination closed.
         dest.Enabled = false;
         Dirty(ev.MapUid, dest); // SCM
         _shuttleConsoles.RefreshShuttleConsoles();
@@ -259,8 +293,14 @@ public sealed partial class SalvageSystem
     {
         // The destination stays paused until arrival, so its runner cannot recover an interrupted flight.
         var map = flight.Comp.TargetCoordinates.EntityId;
-        if (!TryComp<SalvageExpeditionComponent>(map, out var expedition) ||
-            expedition.Closing || expedition.Stage != ExpeditionStage.Added || expedition.Shuttle != flight.Owner ||
+        if (!TryComp<SalvageExpeditionComponent>(map, out var expedition))
+            return;
+
+        if (expedition.Rescuer == flight.Owner && (!TryComp<TransformComponent>(flight.Owner, out var ship) ||
+            !expedition.ContainsMap(map, ship.MapUid)))
+            expedition.Rescuer = null;
+
+        if (expedition.Closing || expedition.Stage != ExpeditionStage.Added || expedition.Shuttle != flight.Owner ||
             TerminatingOrDeleted(map) || _xformQuery.TryComp(flight.Owner, out var xform) && xform.MapUid == map)
             return;
 
@@ -290,33 +330,91 @@ public sealed partial class SalvageSystem
             return;
         }
 
-        _expeditionHud.SetEndTime(args.MapUid, component.EndTime);
+        var crew = AllEntityQuery<Content.Shared.Mind.Components.MindContainerComponent, MobStateComponent, TransformComponent>();
+        while (crew.MoveNext(out var member, out var mind, out _, out var xform))
+        {
+            if (mind.HasMind && xform.GridUid == args.Entity)
+                component.Crew.Add(member);
+        }
+
+        component.Stage = ExpeditionStage.Running;
+        Dirty(args.MapUid, component);
+
+        // Enter the same gap as a planetary descent before the arrival tick is sent to clients.
+        if (component.Airspace != null && _gridQuery.TryComp(args.Entity, out var hull) &&
+            EntityManager.System<CEZLevelsSystem>().TryEnterTransit((args.Entity, hull), ApproachHeight, preferUpperGap: true))
+        {
+            component.DescentStarted = _timing.CurTime;
+            if (component.Difficulty != DifficultyRating.ExtremePlus)
+                component.EndTime += ApproachDuration;
+            _expeditionHud.SetEndTime(args.MapUid, component.EndTime);
+            return;
+        }
+
+        CompleteExpeditionArrival(args.MapUid, component);
+    }
+
+    private const float ApproachHeight = 0.9f;
+    private static readonly TimeSpan ApproachDuration = TimeSpan.FromSeconds(6);
+
+    private void UpdateExpeditionApproach(EntityUid surface, SalvageExpeditionComponent expedition, TimeSpan start)
+    {
+        var ship = expedition.Shuttle;
+        if (!_xformQuery.TryComp(ship, out var xform) || !_gridQuery.TryComp(ship, out var hull) ||
+            !expedition.ContainsMap(surface, xform.MapUid))
+        {
+            expedition.DescentStarted = null;
+            ReturnAfterLayerLoss(surface, expedition);
+            return;
+        }
+
+        if (xform.MapUid != surface)
+        {
+            var levels = EntityManager.System<CEZLevelsSystem>();
+            var t = Math.Clamp((float) ((_timing.CurTime - start) / ApproachDuration), 0f, 1f);
+            var height = ApproachHeight * (1f - t * t * (3f - 2f * t));
+            if (!levels.SetTransitAltitude((ship, hull), height) ||
+                t >= 1f && !levels.TryExitTransit((ship, hull)))
+            {
+                expedition.DescentStarted = null;
+                ReturnAfterLayerLoss(surface, expedition);
+                return;
+            }
+
+            if (t < 1f)
+                return;
+        }
+
+        expedition.DescentStarted = null;
+        CompleteExpeditionArrival(surface, expedition);
+    }
+
+    private void CompleteExpeditionArrival(EntityUid surface, SalvageExpeditionComponent component)
+    {
+        _expeditionHud.SetEndTime(surface, component.EndTime);
         if (TryComp<SalvageExpeditionDataComponent>(component.Station, out var data) &&
             data.ActiveMission == component.MissionParams.Index)
         {
             data.CanFinish = true;
             UpdateConsoles(component.Station, data);
         }
-        // SCM-end
 
-        // Someone FTLd there so start announcement
-        Announce(args.MapUid, Loc.GetString("salvage-expedition-announcement-countdown-minutes", ("duration", (component.EndTime - _timing.CurTime).Minutes)));
+        Announce(surface, Loc.GetString("salvage-expedition-announcement-countdown-minutes", ("duration", (component.EndTime - _timing.CurTime).Minutes)));
 
         var directionLocalization = ContentLocalizationManager.FormatDirection(component.DungeonLocation.GetDir()).ToLower();
 
         if (component.DungeonLocation != Vector2.Zero)
-            Announce(args.MapUid, Loc.GetString("salvage-expedition-announcement-dungeon", ("direction", directionLocalization)));
-
-        component.Stage = ExpeditionStage.Running;
-        Dirty(args.MapUid, component);
+            Announce(surface, Loc.GetString("salvage-expedition-announcement-dungeon", ("direction", directionLocalization)));
     }
+    // SCM-end
 
     private void OnFTLStarted(ref FTLStartedEvent ev)
     {
         // Started a mining mission so work out exempt entities
         if (TryComp<SalvageMiningExpeditionComponent>(
                 _mapSystem.GetMapOrInvalid(_transform.GetMapId(ev.TargetCoordinates)),
-                out var mining))
+                out var mining) && // SCM
+            CompOrNull<SalvageExpeditionComponent>(ev.TargetCoordinates.EntityId)?.Rescuer != ev.Entity) // SCM
         {
             var ents = new List<EntityUid>();
             var xformQuery = GetEntityQuery<TransformComponent>();
@@ -331,6 +429,14 @@ public sealed partial class SalvageSystem
             return;
 
         ResetExpeditionHeight(ev.Entity);
+        if (expedition.Rescuer == ev.Entity)
+        {
+            var departing = ev.Entity;
+            expedition.Evacuated += expedition.Crew.RemoveWhere(member =>
+                _xformQuery.TryComp(member, out var passenger) && passenger.GridUid == departing);
+            return;
+        }
+
         if (TryComp<SalvageExpeditionDataComponent>(expedition.Station, out var station) &&
             station.ActiveMission == expedition.MissionParams.Index)
             station.CanFinish = false;
@@ -368,7 +474,19 @@ public sealed partial class SalvageSystem
             inbound.State != FTLState.Cooldown && inbound.TargetCoordinates.EntityId == map)
             return;
 
+        if (expedition.Rescuer is { } rescue &&
+            (_xformQuery.TryComp(rescue, out var medic) && expedition.ContainsMap(map, medic.MapUid) ||
+             TryComp<FTLComponent>(rescue, out var flight) && flight.State != FTLState.Cooldown &&
+             flight.TargetCoordinates.EntityId == map))
+            return;
+
         CloseExpedition(map, expedition);
+    }
+
+    private bool StartExpeditionReturn(EntityUid map, EntityUid ship, ShuttleComponent shuttle, float startup)
+    {
+        return _gridQuery.TryComp(ship, out var grid) && TryFindReturnCoordinates(grid, out var target) &&
+               _shuttle.ReturnFromExpedition(map, ship, shuttle, target, startup);
     }
 
     private void ReturnExpeditionShuttles(EntityUid map, SalvageExpeditionComponent expedition, TimeSpan remaining)
@@ -396,8 +514,7 @@ public sealed partial class SalvageSystem
                 continue;
             }
 
-            if (!_gridQuery.TryComp(uid, out var grid) || !TryFindReturnCoordinates(grid, out var target) ||
-                !_shuttle.ReturnFromExpedition(map, uid, shuttle, target, startup))
+            if (!StartExpeditionReturn(map, uid, shuttle, startup))
                 retry = true;
         }
 
@@ -490,9 +607,28 @@ public sealed partial class SalvageSystem
                     _xformQuery.TryComp(hull, out var xform) && comp.ContainsMap(uid, xform.MapUid)))
                 EnsureComp<ShuttleComponent>(hull);
 
+            if (comp.Rescuer is { } medic && !HasComp<ShuttleComponent>(medic) && !TerminatingOrDeleted(medic) &&
+                _gridQuery.HasComp(medic) && (HasComp<FTLComponent>(medic) ||
+                    _xformQuery.TryComp(medic, out var ship) && comp.ContainsMap(uid, ship.MapUid)))
+                EnsureComp<ShuttleComponent>(medic);
+
             if (IsPaused(uid))
                 continue;
-            UpdateExpeditionLanding(uid, comp);
+            if (comp.DescentStarted is { } start && !comp.Aborted)
+            {
+                UpdateExpeditionApproach(uid, comp, start);
+                continue;
+            }
+
+            UpdateExpeditionLanding(uid, comp.Shuttle, comp.Primary);
+            if (comp.Rescuer is { } rescue)
+            {
+                UpdateExpeditionLanding(uid, rescue, comp.Medical);
+                // Instant drives raise FTLStarted before leaving the surface.
+                if ((!_xformQuery.TryComp(rescue, out var location) || !comp.ContainsMap(uid, location.MapUid)) &&
+                    (!TryComp<FTLComponent>(rescue, out var inbound) || inbound.TargetCoordinates.EntityId != uid))
+                    comp.Rescuer = null;
+            }
             // SCM-end
 
             var remaining = comp.EndTime - _timing.CurTime;

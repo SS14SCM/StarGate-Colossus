@@ -4,6 +4,7 @@ using Content.Shared._CE.ZLevels.Core.Components;
 using Content.Shared._WG.Planets.Flight;
 using Content.Shared._WG.Planets;
 using Content.Shared.Shuttles.Components;
+using Content.Shared.Salvage.Expeditions; // SCM
 using Robust.Client.Graphics;
 using Robust.Client.UserInterface;
 using Robust.Client.UserInterface.Controls;
@@ -22,9 +23,11 @@ public sealed partial class WGOrbitButton : BoxContainer
 
     private readonly SharedUserInterfaceSystem _ui;
 
+    private BoxContainer? _details; // SCM
     private readonly Label _phaseLabel;
     private readonly Label _readyLabel;
     private readonly Button _liftoffButton;
+    private readonly Button _expeditions = new() { Visible = false }; // SCM
     private readonly Button _orbitButton;
     private readonly Button _atmosphereButton;
     private readonly Label _decayLabel;
@@ -93,14 +96,14 @@ public sealed partial class WGOrbitButton : BoxContainer
             TextAlign = Label.AlignMode.Center,
             Visible = false,
         };
-        _liftoffButton.StyleClasses.Add("ButtonSquare");
+        StyleAction(_liftoffButton); // SCM
         _liftoffButton.OnPressed += OnLiftoffPressed;
 
         _orbitButton = new Button
         {
             TextAlign = Label.AlignMode.Center,
         };
-        _orbitButton.StyleClasses.Add("ButtonSquare");
+        StyleAction(_orbitButton); // SCM
         _orbitButton.OnPressed += OnOrbitPressed;
 
         _atmosphereButton = new Button
@@ -108,7 +111,7 @@ public sealed partial class WGOrbitButton : BoxContainer
             TextAlign = Label.AlignMode.Center,
             Visible = false,
         };
-        _atmosphereButton.StyleClasses.Add("ButtonSquare");
+        StyleAction(_atmosphereButton); // SCM
         _atmosphereButton.OnPressed += OnAtmospherePressed;
 
         _decayLabel = new Label
@@ -153,18 +156,41 @@ public sealed partial class WGOrbitButton : BoxContainer
         _hintLabel = NewNote();
         _hintLabel.StyleClasses.Add(StyleBase.StyleClassLabelSubText);
 
-        AddChild(_phaseLabel);
-        AddChild(_readyLabel);
+        // SCM-start
         AddChild(_liftoffButton);
+        StyleAction(_expeditions);
+        _expeditions.OnPressed += _ =>
+        {
+            if (_console is { } console)
+                _ui.ClientSendUiMessage(console, ShuttleConsoleUiKey.Key, new SCMOpenExpeditionsMessage());
+        };
+        AddChild(_expeditions);
         AddChild(_orbitButton);
         AddChild(_atmosphereButton);
-        AddChild(_decayLabel);
-        AddChild(_checks);
-        AddChild(_liftBar);
-        AddChild(_holdLabel);
-        AddChild(_fixLabel);
-        AddChild(_hintLabel);
     }
+
+    private static void StyleAction(Button button)
+    {
+        button.Visible = false;
+        button.MinHeight = 34;
+        button.TextAlign = Label.AlignMode.Center;
+        button.StyleClasses.Add(ConsoleStyles.Stick);
+        button.StyleClasses.Add(ConsoleStyles.Green);
+    }
+
+    public void AttachFlightDetails(BoxContainer details)
+    {
+        _details = details;
+        details.AddChild(_phaseLabel);
+        details.AddChild(_readyLabel);
+        details.AddChild(_decayLabel);
+        details.AddChild(_checks);
+        details.AddChild(_liftBar);
+        details.AddChild(_holdLabel);
+        details.AddChild(_fixLabel);
+        details.AddChild(_hintLabel);
+    }
+    // SCM-end
 
     private static RichTextLabel NewNote()
     {
@@ -188,6 +214,15 @@ public sealed partial class WGOrbitButton : BoxContainer
         base.FrameUpdate(args);
 
         _shown.Clear();
+        // SCM-start
+        if (_entMan.TryGetComponent<SCMExpeditionTargetComponent>(_console, out var target))
+        {
+            Show(_expeditions);
+            _expeditions.Text = target.RescueOnly ? Loc.GetString("scm-rescue-title") : target.Planet == null
+                ? Loc.GetString("scm-expedition-current")
+                : Loc.GetString("scm-expedition-planet", ("planet", target.Name));
+        }
+        // SCM-end
         UpdateControls();
         ApplyVisibility();
     }
@@ -217,15 +252,14 @@ public sealed partial class WGOrbitButton : BoxContainer
             return;
         }
 
-        Show(_orbitButton);
-        _orbitButton.Disabled = target.Busy || target.Planet == null;
-
+        // SCM-start
         var planet = target.PlanetName;
-        if (string.IsNullOrEmpty(planet))
-        {
-            _orbitButton.Text = Loc.GetString("wg-shuttle-console-orbit-none");
+        if (target.Planet == null || string.IsNullOrEmpty(planet))
             return;
-        }
+
+        Show(_orbitButton);
+        _orbitButton.Disabled = target.Busy;
+        // SCM-end
 
         _orbitButton.Text = Loc.GetString(target.InOrbit ? "wg-shuttle-console-leave-orbit" : "wg-shuttle-console-enter-orbit",
             ("planet", planet));
@@ -268,6 +302,19 @@ public sealed partial class WGOrbitButton : BoxContainer
         {
             child.Visible = _shown.Contains(child);
         }
+
+        // SCM-start
+        if (_details == null)
+            return;
+
+        var hasDetails = false;
+        foreach (var child in _details.Children)
+        {
+            child.Visible = _shown.Contains(child);
+            hasDetails |= child.Visible;
+        }
+        _details.Visible = hasDetails;
+        // SCM-end
     }
 
     /// <summary>Landed or lifting: the ready verdict, the liftoff button and the checklist with any hold.</summary>

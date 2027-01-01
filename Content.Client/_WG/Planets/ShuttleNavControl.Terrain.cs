@@ -1,5 +1,6 @@
 using System.Numerics;
 using Content.Shared._WG.Planets;
+using Content.Shared._WG.PlanetMap; // SCM
 using Content.Shared._CE.ZLevels.Core.Components;
 using Robust.Client.Graphics;
 using Robust.Client.UserInterface.Controls;
@@ -47,7 +48,8 @@ public partial class ShuttleNavControl
             var map = transform.MapUid;
             if (EntManager.TryGetComponent<CEZTransitMapComponent>(map, out var transit))
                 map = transit.LowerMap ?? transit.UpperMap;
-            visible = EntManager.HasComponent<WGPlanetLayerComponent>(map) || EntManager.HasComponent<WGOrbitLayerComponent>(map);
+            visible = EntManager.HasComponent<WGPlanetMapComponent>(transform.MapUid) ||
+                      EntManager.HasComponent<WGPlanetLayerComponent>(map) || EntManager.HasComponent<WGOrbitLayerComponent>(map);
         }
 
         _wgTerrainButton.Visible = visible;
@@ -57,13 +59,13 @@ public partial class ShuttleNavControl
     /// <summary>The orbit layer of the world a map belongs to, resolved through transit maps and the world's network.</summary>
     private EntityUid? GetWgPlanetOrbit(EntityUid? map)
     {
-        if (map is { } own && EntManager.HasComponent<WGOrbitLayerComponent>(own))
+        if (map is { } own && (EntManager.HasComponent<WGPlanetMapComponent>(own) || EntManager.HasComponent<WGOrbitLayerComponent>(own))) // SCM
             return own;
 
         // Transit maps sit between two permanent layers of the same world.
         if (EntManager.TryGetComponent<CEZTransitMapComponent>(map, out var transit))
             map = transit.LowerMap ?? transit.UpperMap;
-        if (map is { } lower && EntManager.HasComponent<WGOrbitLayerComponent>(lower))
+        if (map is { } lower && (EntManager.HasComponent<WGPlanetMapComponent>(lower) || EntManager.HasComponent<WGOrbitLayerComponent>(lower))) // SCM
             return lower;
         if (!EntManager.TryGetComponent<WGPlanetLayerComponent>(map, out var layer) || layer.Network == null)
             return null;

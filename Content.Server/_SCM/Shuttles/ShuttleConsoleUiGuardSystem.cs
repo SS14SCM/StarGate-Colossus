@@ -1,6 +1,7 @@
 using Content.Server.Shuttles.Components;
 using Content.Server.Shuttles.Systems;
 using Content.Shared.Shuttles.Components;
+using Content.Shared.Salvage.Expeditions; // SCM
 
 namespace Content.Server._SCM.Shuttles;
 
@@ -17,6 +18,17 @@ public sealed partial class ShuttleConsoleUiGuardSystem : EntitySystem
 
     private void OnMessageAttempt(EntityUid uid, ShuttleConsoleComponent component, ref BoundUserInterfaceMessageAttempt args) // SCM
     {
+        // SCM-start
+        if (args.UiKey is SalvageConsoleUiKey.Expedition)
+        {
+            if (!TryComp<PilotComponent>(args.Actor, out var captain) || captain.Console != uid ||
+                !HasComp<SCMExpeditionTargetComponent>(uid) || IsLocked(uid))
+                args.Cancel();
+
+            return;
+        }
+        // SCM-end
+
         if (!ShuttleConsoleUiKey.Key.Equals(args.UiKey))
             return;
 

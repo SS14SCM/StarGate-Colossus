@@ -1,3 +1,4 @@
+using Content.Server.Spawners; // SCM
 using System.Numerics;
 using Content.Server.Forensics;
 using Content.Server.Stack;
@@ -61,6 +62,8 @@ namespace Content.Server.Destructible.Thresholds.Behaviors
                         system.StackSystem.SetCount(spawned, count);
 
                         TransferForensics(spawned, system, owner);
+                        var product = new EntityProductSpawnedEvent(spawned); // SCM
+                        system.EntityManager.EventBus.RaiseLocalEvent(owner, ref product); // SCM
                     }
                     else
                     {
@@ -71,6 +74,8 @@ namespace Content.Server.Destructible.Thresholds.Behaviors
                                 : system.EntityManager.Spawn(entityId, position.Offset(getRandomVector())); // SCM
 
                             TransferForensics(spawned, system, owner);
+                            var product = new EntityProductSpawnedEvent(spawned); // SCM
+                            system.EntityManager.EventBus.RaiseLocalEvent(owner, ref product); // SCM
                         }
                     }
                 }

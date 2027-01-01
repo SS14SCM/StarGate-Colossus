@@ -25,6 +25,13 @@
   - Frontier
   - StationTrafficController
   special:
+  # SCM-start
+  - !type:AddImplantSpecial
+    implants: [ SCMColossusTrackingImplant ]
+  - !type:AddLanguageSpecial
+    languagesSpoken: [ SCMColossian ]
+    languagesUnderstood: [ SCMColossian ]
+  # SCM-end
   - !type:AddComponentSpecial
     components:
     - type: ChatRank

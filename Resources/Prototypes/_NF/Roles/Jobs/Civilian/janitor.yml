@@ -22,11 +22,16 @@
   - External
   - Frontier
   special:
+  # SCM-start
+  - !type:AddLanguageSpecial
+    languagesSpoken: [ SCMColossian ]
+    languagesUnderstood: [ SCMColossian ]
+  # SCM-end
   - !type:GiveItemOnHolidaySpecial
     holiday: GarbageDay
     prototype: WeaponRevolverInspector
   - !type:AddImplantSpecial
-    implants: [ MindShieldImplant ]
+    implants: [ MindShieldImplant, SCMColossusTrackingImplant ] # SCM
   - !type:GiveItemOnHolidaySpecial
     holiday: FrontierBirthday
     prototype: FrontierBirthdayGift

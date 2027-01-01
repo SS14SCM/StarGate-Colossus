@@ -27,7 +27,7 @@
   minPlayers: 0
   stations:
     Windreign:
-      stationProto: StandardFrontierExpeditionVessel # SCM: StandardFrontierVessel > StandardFrontierExpeditionVessel, expeditions with a bought console
+      stationProto: StandardFrontierVessel # SCM
       gridComponents:
       - type: VesselInfo
         description: "The air smells of plasma and sulfur.."

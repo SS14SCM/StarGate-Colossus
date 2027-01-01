@@ -47,6 +47,7 @@ using Content.Shared.Doors.Components; // SCM
 using Content.Shared.Procedural.PostGeneration; // SCM
 // SCM-start
 using Content.Server._WG.PlanetPois;
+using Content.Server._WG.PlanetMap;
 using Content.Shared._SCM.Salvage;
 using Content.Shared._WG.Planets;
 // SCM-end
@@ -271,6 +272,7 @@ public sealed class SpawnSalvageMissionJob : Job<bool>
         var rotation = _dungeon.GetDungeonRotation(_missionParams.Seed);
         var offset = Vector2.Zero;
         var dungeonBox = new Box2();
+        IReadOnlySet<Vector2i>? footprint = null; // SCM
         if (config == SalvageMissionType.Mining)
         {
             SetupMining(mission, mapUid);
@@ -314,6 +316,7 @@ public sealed class SpawnSalvageMissionJob : Job<bool>
             }
 
             var surface = floors[0].Dungeon;
+            footprint = surface.AllTiles; // SCM
             await SuspendIfOutOfTime();
             if (!Ready(expedition))
                 return false;
@@ -382,8 +385,20 @@ public sealed class SpawnSalvageMissionJob : Job<bool>
             SetFlightLayer(airspace, center);
         }
 
+        // SCM-start
+        var survey = _entManager.System<WGPlanetMapSystem>();
+        await survey.BuildExpeditionMap(mapUid, coords + shuttleBox.Center,
+            expedition.Airspace != null ? ExpeditionFlightZoneComponent.Radius : 0f, footprint, SuspendIfOutOfTime);
+        if (!Ready(expedition))
+            return false;
+        if (expedition.Airspace is { } flightMap)
+            survey.ShareExpeditionMap(mapUid, flightMap);
+        // SCM-end
+
         var shuttle = _entManager.GetComponent<ShuttleComponent>(_shuttleUid);
         MassAdjustFTLExpedStartup(_shuttleUid, out var massStartupTime);
+        expedition.DungeonBounds = dungeonBox; // SCM
+        expedition.LandingCenter = coords + shuttleBox.Center; // SCM
         expedition.Station = Station;
         expedition.Generating = false;
         return _shuttle.FTLToCoordinates(_shuttleUid, shuttle, new EntityCoordinates(mapUid, coords),

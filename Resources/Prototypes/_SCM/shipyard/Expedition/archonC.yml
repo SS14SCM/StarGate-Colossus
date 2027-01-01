@@ -5,7 +5,7 @@
   description: vessel-archonC-desc
   price: 127000 # SCM: 124000 > 127000, capital walls, appraised at ~110286
   category: Medium
-  group: Expedition
+  group: Shipyard # SCM
   access: Mercenary
   shuttlePath: /SharedMaps/_SCM/Shuttles/Expedition/archonC.yml
   guidebookPage: Null

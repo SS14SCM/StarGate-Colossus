@@ -8,6 +8,11 @@ zone and a glyph for every site. Unknown sites show a "?"; once someone on the g
 kind (house, fuel stop, vault, facility, camp, wreck, building) and, zoomed in, its name. A city's outline shows from
 orbit. The radar's Map toggle (top right) turns it off.
 
+Expedition maps have no permanent orbit. The mission job samples a 384 m radius around the arrival point
+using the surface biome and seed. It yields between rows when the job budget runs out. The same survey is
+attached to the surface, airspace and temporary flight maps. Only the surface complex footprint is shown.
+With terrain hidden, the flight boundary remains visible.
+
 `WGPlanetMapSystem` (server) keeps a networked `WGPlanetMapComponent` on each world's orbit layer, which every client
 has. Once the network is built it samples the terrain recipe once every eight or more tiles (never loading ground),
 run-length encoded and at most 129 by 129 cells. Once the ground's points of interest are placed

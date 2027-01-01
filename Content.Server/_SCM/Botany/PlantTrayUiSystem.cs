@@ -139,7 +139,7 @@ public sealed partial class PlantTrayUiSystem : EntitySystem
             warnings.Add("botany-ui-tray-warning-light");
         if (holder.MissingGas > 0)
             warnings.Add("botany-ui-tray-warning-gas");
-        if (holder.Health <= holder.Seed.Endurance / 2f)
+        if (holder.Health <= holder.Seed.EffectiveEndurance / 2f) // SCM
             warnings.Add("botany-ui-tray-warning-health");
 
         return warnings;
@@ -160,8 +160,10 @@ public sealed partial class PlantTrayUiSystem : EntitySystem
             return warnings;
         }
 
-        if (holder.Health <= seed.Endurance / 2f)
-            warnings.Add(holder.Age > seed.Lifespan ? "botany-ui-warning-old" : "botany-ui-warning-unhealthy");
+        if (holder.Health <= seed.EffectiveEndurance / 2f) // SCM
+            warnings.Add(holder.Age > seed.EffectiveLifespan ? "botany-ui-warning-old" : "botany-ui-warning-unhealthy"); // SCM
+        if (holder.SelectionDormant)
+            warnings.Add("scm-botany-warning-dormant");
         if (holder.ImproperHeat)
             warnings.Add("botany-ui-warning-heat");
         if (holder.ImproperPressure)

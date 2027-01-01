@@ -52,10 +52,12 @@
   - !type:AddLanguageSpecial
     languagesSpoken:
     - Nekomimetic
+    - SCMMieyo # SCM
     - Tradeband
     - NovuNederic
     languagesUnderstood:
     - Nekomimetic
+    - SCMMieyo # SCM
     - Tradeband
     - NovuNederic
 

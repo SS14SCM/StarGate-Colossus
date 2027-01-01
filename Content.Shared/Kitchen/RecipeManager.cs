@@ -9,17 +9,35 @@ namespace Content.Shared.Kitchen
 
         public List<FoodRecipePrototype> Recipes { get; private set; } = new();
 
+        // SCM-start
         public void Initialize()
         {
-            Recipes = new List<FoodRecipePrototype>();
+            // The IoC manager and prototype manager share the server lifetime.
+            // Keep at most one subscription if initialized again.
+            _prototypeManager.PrototypesReloaded -= OnPrototypesReloaded;
+            _prototypeManager.PrototypesReloaded += OnPrototypesReloaded;
+            RebuildRecipes();
+        }
+
+        private void OnPrototypesReloaded(PrototypesReloadedEventArgs args)
+        {
+            if (args.WasModified<FoodRecipePrototype>())
+                RebuildRecipes();
+        }
+
+        private void RebuildRecipes()
+        {
+            var recipes = new List<FoodRecipePrototype>();
             foreach (var item in _prototypeManager.EnumeratePrototypes<FoodRecipePrototype>())
             {
                 if (!item.SecretRecipe)
-                    Recipes.Add(item);
+                    recipes.Add(item);
             }
 
-            Recipes.Sort(new RecipeComparer());
+            recipes.Sort(new RecipeComparer());
+            Recipes = recipes;
         }
+        // SCM-end
         /// <summary>
         /// Check if a prototype ids appears in any of the recipes that exist.
         /// </summary>

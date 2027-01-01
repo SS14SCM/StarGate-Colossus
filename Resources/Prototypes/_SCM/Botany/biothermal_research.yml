@@ -1,0 +1,69 @@
+# SCM
+- type: Tag
+  id: SCMGrinderCryostasisModule
+
+- type: entity
+  parent: [BaseItem, RecyclableItemDeviceTiny]
+  id: SCMGrinderCryostasisModule
+  name: grinder cryostasis module
+  components:
+  - type: Sprite
+    sprite: _SCM/Objects/Specific/Hydroponics/grinder_cryostasis.rsi
+    state: icon
+  - type: Item
+    size: Tiny
+  - type: Tag
+    tags: [SCMGrinderCryostasisModule]
+  - type: GuideHelp
+    guides:
+    - Botany
+
+- type: latheRecipe
+  parent: NFBaseToolsRecipe
+  id: SCMGrinderCryostasisModule
+  result: SCMGrinderCryostasisModule
+  materials:
+    Steel: 500
+    Glass: 250
+    Plastic: 100
+    Gold: 100
+
+- type: latheRecipe
+  id: SCMThermoaloeSeedRecipe
+  parent: BioGenSeedsRecipe
+  result: SCMThermoaloeSeeds
+  completetime: 5
+  materials:
+    Biomass: 15
+
+# More expensive sterile synthesis cartridge for research ships without a
+# biogenerator. Same starter line, no free gel and no materials returned.
+- type: latheRecipe
+  id: SCMThermoaloeStarterCultureRecipe
+  parent: NFBaseToolsRecipe
+  result: SCMThermoaloeSeeds
+  completetime: 8
+  materials:
+    Glass: 250
+    Plastic: 250
+    Gold: 100
+    Steel: 100
+
+- type: latheRecipePack
+  id: SCMBioThermalCultivationRecipes
+  recipes:
+  - SCMThermoaloeSeedRecipe
+
+- type: technology
+  id: SCMBioThermalCultivation
+  name: research-technology-scm-bio-thermal-cultivation
+  entityIcon: SCMThermoaloeSeeds
+  discipline: CivilianServices
+  tier: 1
+  cost: 8500
+  recipeUnlocks:
+  - SCMThermoaloeSeedRecipe
+  - SCMThermoaloeStarterCultureRecipe
+  technologyPrerequisites:
+  - Hydroponics
+  position: 3, 10

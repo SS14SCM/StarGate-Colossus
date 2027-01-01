@@ -29481,7 +29481,7 @@ entities:
       powerLoad: 5
     - type: Battery
       startingCharge: 0
-- proto: ComputerTabletopShipyardExpedition
+- proto: ComputerTabletopShipyard
   entities:
   - uid: 3773
     components:

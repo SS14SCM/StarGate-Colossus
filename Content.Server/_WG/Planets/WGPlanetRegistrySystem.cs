@@ -52,9 +52,6 @@ public sealed partial class WGPlanetRegistrySystem : EntitySystem
     /// <summary>Registers a freshly spawned sector body and builds its network if the surface asks for it.</summary>
     public void RegisterPlanet(Entity<StarSystemMapComponent> map, EntityUid planetEntity, Planet planet)
     {
-        if (!PlanetCVars.NetworksEnabled(_cfg)) // SCM
-            return;
-
         if (map.Comp.System is not { } systemId || !_proto.TryIndex(systemId, out var systemProto))
             return;
 
@@ -91,8 +88,14 @@ public sealed partial class WGPlanetRegistrySystem : EntitySystem
             return;
         }
 
-        if (!_surfaces.TryGetValue(entry.Planet, out var surface) || !PlanetCVars.SurfaceEnabled(_cfg, surface)) // SCM
+        // SCM-start
+        _surfaces.TryGetValue(entry.Planet, out var surface);
+        if (surface?.SCMSwitch != SCMPlanetSwitch.Verda)
+            EnsureComp<Content.Server._SCM.Salvage.SCMExpeditionPlanetComponent>(planetEntity).Range = surface?.OrbitRange ?? 2000f;
+
+        if (surface == null || !PlanetCVars.SurfaceEnabled(_cfg, surface))
             return;
+        // SCM-end
 
         var body = ApplySurface(planetEntity, surface);
 

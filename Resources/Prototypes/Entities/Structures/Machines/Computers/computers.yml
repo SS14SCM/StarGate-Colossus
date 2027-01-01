@@ -144,6 +144,10 @@
     key: enum.ShuttleConsoleUiKey.Key
   - type: UserInterface
     interfaces:
+        # SCM-start
+        enum.SalvageConsoleUiKey.Expedition:
+          type: SalvageExpeditionConsoleBoundUserInterface
+        # SCM-end
         enum.ShuttleConsoleUiKey.Key:
           type: ShuttleConsoleBoundUserInterface
         enum.WiresUiKey.Key:
@@ -1219,76 +1223,6 @@
   - type: GuideHelp
     guides:
     - Cloning
-
-- type: entity
-  id: ComputerSalvageExpedition
-  parent: [ BaseComputerAiAccess , BaseStructureDisableToolUse ] # SCM add: BaseStructureDisableToolUse
-  name: salvage expeditions computer
-  description: Used to accept salvage missions, if you're tough enough.
-  components:
-    # SCM-start: contextual guidebook route.
-    - type: GuideHelp
-      guides:
-      - Expeditions
-    # SCM-end
-    - type: Sprite
-      layers:
-        - map: ["computerLayerBody"]
-          state: computer
-        - map: ["computerLayerKeyboard"]
-          state: generic_keyboard
-        - map: [ "computerLayerScreen" ]
-          state: mining
-        - map: ["computerLayerKeys"]
-          state: tech_key
-        - map: [ "enum.WiresVisualLayers.MaintenancePanel" ]
-          state: generic_panel_open
-    - type: Appearance
-    - type: GenericVisualizer
-      visuals:
-        enum.EdgeConnectionVisuals.ConnectionMask: # SCM
-          computerLayerBody:
-            None: { state: computer, sprite: Structures/Machines/computers.rsi }
-            West: { state: computer_r, sprite: _SCM/Structures/Machines/computer_edges.rsi }
-            East: { state: computer_l, sprite: _SCM/Structures/Machines/computer_edges.rsi }
-            East, West: { state: computer_l_r, sprite: _SCM/Structures/Machines/computer_edges.rsi }
-        enum.ComputerVisuals.Powered:
-          computerLayerScreen:
-            True: { visible: true, shader: unshaded }
-            False: { visible: false }
-          computerLayerKeys:
-            True: { visible: true, shader: unshaded }
-            False: { visible: true }
-        enum.WiresVisuals.MaintenancePanelState:
-          enum.WiresVisualLayers.MaintenancePanel:
-            True: { visible: false }
-            False: { visible: true }
-    - type: SalvageExpeditionConsole
-    - type: ActivatableUI
-      key: enum.SalvageConsoleUiKey.Expedition
-    - type: ActivatableUIRequiresPower
-    - type: UserInterface
-      interfaces:
-        enum.SalvageConsoleUiKey.Expedition:
-          type: SalvageExpeditionConsoleBoundUserInterface
-        enum.WiresUiKey.Key:
-          type: WiresBoundUserInterface
-    - type: Computer
-      board: SalvageExpeditionsComputerCircuitboard
-    - type: PointLight
-      radius: 1.5
-      energy: 1.6
-      color: "#b89f25"
-    - type: AccessReader
-#      access: [["Salvage"]]
-    - type: StealTarget
-      stealGroup:
-      - SalvageExpeditionsComputerCircuitboard
-    # Mono
-    - type: ShipRepairable
-      repairTime: 4
-      repairCost: 8
-
 
 - type: entity
   parent: BaseComputer

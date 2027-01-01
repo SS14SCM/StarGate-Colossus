@@ -42,3 +42,4 @@
     - Dead
   - type: Rattle
     radioChannel: "Mieyo"
+    language: SCMMieyo # SCM

@@ -35,6 +35,7 @@
   kind: source
   path: "/Textures/_FarHorizons/Shaders/StarSystem/ice_giant.swsl"
   params:
+    surveyLongitude: 0.0 # SCM
     parallaxFactor: 0.05
     planetaryRadiusFactor: 1.0
     hueShiftMultiplier: 0.1
@@ -52,6 +53,7 @@
   kind: source
   path: "/Textures/_FarHorizons/Shaders/StarSystem/rocky_planet.swsl"
   params:
+    surveyLongitude: 0.0 # SCM
     plotPixelWidth: 0.0 # SCM
     cityLights: 0.0 # SCM
     closeSharpness: 0.0 # SCM

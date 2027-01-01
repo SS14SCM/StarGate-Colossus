@@ -6,7 +6,7 @@
   locDescription: vessel-meteor-desc # SCM
   price: 88000 # SCM: 121000 > 88000, appraised at ~76499
   category: Medium
-  group: Expedition
+  group: Shipyard # SCM
   shuttlePath: /SharedMaps/_Mono/Shuttles/CivilianExp/meteor.yml
   guidebookPage: null
   class:

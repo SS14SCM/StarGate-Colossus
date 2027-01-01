@@ -1,4 +1,6 @@
+using System.Linq; // SCM
 using Content.Server.Botany;
+using Content.Server._SCM.Botany; // SCM
 using Content.Server.Botany.Components;
 using Content.Server.Botany.Systems;
 using Content.Server.Cargo.Systems;
@@ -69,7 +71,8 @@ public sealed partial class UnitStackSystem : EntitySystem
 
     private void OnMergeAttempt(Entity<UnitStackComponent> ent, ref StackMergeAttemptEvent args)
     {
-        if (!IsSameUnit(args.Donor, ent))
+        if (HasComp<SCMGrownHarvestProductComponent>(args.Donor) != HasComp<SCMGrownHarvestProductComponent>(ent.Owner) || // SCM
+            !IsSameUnit(args.Donor, ent))
             args.Cancelled = true;
     }
 
@@ -258,22 +261,62 @@ public sealed partial class UnitStackSystem : EntitySystem
         string nameA = a.Name, nameB = b.Name;
         bool mysteriousA = a.Mysterious, mysteriousB = b.Mysterious;
         float potencyA = a.Potency, potencyB = b.Potency;
+        // SCM-start
+        var selectedA = a.GenomeProgress;
+        var selectedB = b.GenomeProgress;
+        int yieldA = a.Yield, yieldB = b.Yield;
+        float enduranceA = a.Endurance, enduranceB = b.Endurance;
+        float lifeA = a.Lifespan, lifeB = b.Lifespan;
+        float maturationA = a.Maturation, maturationB = b.Maturation;
+        float productionA = a.Production, productionB = b.Production;
+        // SCM-end
         Dictionary<string, SeedChemQuantity> chemicalsA = a.Chemicals, chemicalsB = b.Chemicals;
         List<RandomPlantMutation> mutationsA = a.Mutations, mutationsB = b.Mutations;
 
         if (nameA != nameB
             || mysteriousA != mysteriousB
             || potencyA != potencyB
+            // SCM-start
+            || (selectedA == null) != (selectedB == null)
+            || a.SpeciesId != b.SpeciesId || a.SpeciesVariant != b.SpeciesVariant
+            || selectedA != null && selectedB != null && !selectedA.SameSelectionAs(selectedB)
+            // Base genetic changes from the analyzer, pollen or mutagen also belong to the fruit.
+            || yieldA != yieldB || enduranceA != enduranceB || lifeA != lifeB ||
+                maturationA != maturationB || productionA != productionB ||
+                a.Seedless != b.Seedless || a.PermanentlySeedless != b.PermanentlySeedless ||
+                a.Viable != b.Viable || a.PreventClipping != b.PreventClipping ||
+                a.PreventSwabbing != b.PreventSwabbing || a.HarvestRepeat != b.HarvestRepeat ||
+                a.Ligneous != b.Ligneous || a.TurnIntoKudzu != b.TurnIntoKudzu ||
+                a.CanScream != b.CanScream || a.NutrientConsumption != b.NutrientConsumption ||
+                a.WaterConsumption != b.WaterConsumption || a.IdealHeat != b.IdealHeat ||
+                a.HeatTolerance != b.HeatTolerance || a.IdealLight != b.IdealLight ||
+                a.LightTolerance != b.LightTolerance || a.ToxinsTolerance != b.ToxinsTolerance ||
+                a.LowPressureTolerance != b.LowPressureTolerance || a.HighPressureTolerance != b.HighPressureTolerance ||
+                a.PestTolerance != b.PestTolerance || a.WeedTolerance != b.WeedTolerance ||
+                a.WeedHighLevelThreshold != b.WeedHighLevelThreshold ||
+                a.GrowthStages != b.GrowthStages || a.Immutable != b.Immutable
+            // SCM-end
             || chemicalsA.Count != chemicalsB.Count
             || mutationsA.Count != mutationsB.Count)
             return false;
 
+        // SCM-start
+        var consumesA = a.ConsumeGasses;
+        var consumesB = b.ConsumeGasses;
+        var exudesA = a.ExudeGasses;
+        var exudesB = b.ExudeGasses;
+        if (consumesA.Count != consumesB.Count ||
+            consumesA.Any(pair => !consumesB.TryGetValue(pair.Key, out var value) || pair.Value != value) ||
+            exudesA.Count != exudesB.Count ||
+            exudesA.Any(pair => !exudesB.TryGetValue(pair.Key, out var value) || pair.Value != value))
+            return false;
+        // SCM-end
+
         foreach (var (chem, quantity) in chemicalsA)
         {
             if (!chemicalsB.TryGetValue(chem, out var other)
-                || quantity.Min != other.Min
-                || quantity.Max != other.Max
-                || quantity.PotencyDivisor != other.PotencyDivisor)
+                || !quantity.SameRecipe(other) // SCM
+                || !quantity.HasSameMutationBaseline(other)) // SCM
                 return false;
         }
 

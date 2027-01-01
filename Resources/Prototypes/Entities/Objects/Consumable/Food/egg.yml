@@ -95,6 +95,7 @@
   id: FoodEgg
   name: egg
   components:
+  - type: SCMRawFreshProduce # SCM
   - type: Sprite
     layers:
       - state: icon

@@ -28,8 +28,13 @@
   - Frontier
   - Mail
   special:
+  # SCM-start
+  - !type:AddLanguageSpecial
+    languagesSpoken: [ SCMColossian ]
+    languagesUnderstood: [ SCMColossian ]
+  # SCM-end
   - !type:AddImplantSpecial
-    implants: [ MindShieldImplant ]
+    implants: [ MindShieldImplant, SCMColossusTrackingImplant ] # SCM
   - !type:AddComponentSpecial
     components:
     - type: DeliveryCourier

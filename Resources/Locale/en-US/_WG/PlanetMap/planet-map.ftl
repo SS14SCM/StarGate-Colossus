@@ -2,5 +2,6 @@ wg-planet-map-tooltip = Show the planet map: ground, water, roads, the landing z
 wg-planet-map-on = Map: on
 wg-planet-map-off = Map: off
 
+scm-expedition-map-facility = Expedition facility
 wg-planet-map-landing = Landing zone
 wg-planet-map-unknown = ?

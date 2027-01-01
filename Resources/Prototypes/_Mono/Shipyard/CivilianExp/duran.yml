@@ -10,7 +10,7 @@
   locDescription: vessel-duran-desc # SCM
   price: 46000 # SCM: 60456 > 46000, appraised at ~39929
   category: Medium
-  group: Expedition
+  group: Shipyard # SCM
   shuttlePath: /SharedMaps/_Mono/Shuttles/CivilianExp/duran.yml
   guidebookPage: null
   class:

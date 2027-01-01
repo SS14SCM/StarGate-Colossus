@@ -43,10 +43,24 @@ public sealed partial class SalvageExpeditionComponent : SharedSalvageExpedition
     [ViewVariables] public EntityUid? BasementStream;
     [ViewVariables] public EntityUid? AirspaceStream;
     public readonly HashSet<EntityUid> TransitMaps = new();
-    public readonly Dictionary<Vector2i, Tile> CoveredGround = new();
-    public Vector2 LandingPosition;
-    public Angle LandingRotation;
-    public bool LandingMoving;
+    public EntityUid? Rescuer;
+    public int Evacuated;
+    public readonly HashSet<EntityUid> Crew = new();
+    public Box2 DungeonBounds;
+    public Vector2 LandingCenter;
+    public sealed class SCMLanding
+    {
+        public readonly Dictionary<Vector2i, Tile> CoveredGround = new();
+        public Vector2 LandingPosition;
+        public Angle LandingRotation;
+        public bool LandingMoving;
+    }
+
+    public readonly SCMLanding Primary = new();
+    public readonly SCMLanding Medical = new();
+    public Dictionary<Vector2i, Tile> CoveredGround => Primary.CoveredGround;
+    public SCMLanding? LandingFor(EntityUid hull) => hull == Shuttle ? Primary : hull == Rescuer ? Medical : null;
+    public TimeSpan? DescentStarted;
     [ViewVariables] public bool Generating;
     [ViewVariables] public bool Closing;
     [ViewVariables] public bool Aborted;

@@ -1,5 +1,6 @@
 using System.Linq;
 using System.Numerics;
+using System.Threading.Tasks; // SCM
 using Content.Server._WG.PlanetPois;
 using Content.Server._WG.Planets;
 using Content.Server._WG.Planets.Bounds;
@@ -9,6 +10,7 @@ using Content.Shared._WG.PlanetMap;
 using Content.Shared._WG.PlanetPois;
 using Content.Shared._WG.Planets;
 using Content.Shared.Parallax.Biomes;
+using Content.Shared.Parallax.Biomes.Layers; // SCM
 using Robust.Shared.Configuration;
 using Robust.Shared.Map;
 using Robust.Shared.Map.Components;
@@ -264,13 +266,69 @@ public sealed partial class WGPlanetMapSystem : EntitySystem
         return EndSample(sampling);
     }
 
-    private TerrainSampling BeginSample(WGOrbitLayerComponent orbit, Vector2 centre, float extent, float radius)
+    // SCM-start
+    internal async Task BuildExpeditionMap(EntityUid surface, Vector2 centre, float landingRadius,
+        IReadOnlySet<Vector2i>? footprint, Func<ValueTask> yieldRow)
     {
+        if (!TryComp<BiomeComponent>(surface, out var biome) || biome.Layers.Count == 0)
+            return;
+
+        var sample = BeginSample(new SCMTerrainSource(biome.Layers, biome.Seed, []),
+            centre, UnboundedExtent, UnboundedExtent);
+        while (!SampleRows(sample, static () => true))
+        {
+            await yieldRow();
+            if (TerminatingOrDeleted(surface))
+                return;
+        }
+
+        var map = EnsureComp<WGPlanetMapComponent>(surface);
+        map.Centre = centre;
+        map.Radius = UnboundedExtent;
+        map.LandingRadius = landingRadius;
+        map.Terrain = EndSample(sample);
+        if (footprint is { Count: > 0 })
+        {
+            var blocks = WGPlanetMapGeometry.StreetBlocks(footprint);
+            map.Buildings = blocks.OrderByDescending(box => box.Area)
+                .Take(MaxPoints / BuildingCost)
+                .Select(box => new WGPlanetMapBuildingBlock(box.BottomLeft, box.Size, 1))
+                .ToArray();
+            var position = map.Buildings[0].Bounds.Center.Floored();
+            map.Sites.Add(new WGPlanetMapSite(WGPlanetMapSiteKind.Facility, position, default, "scm-expedition-map-facility"));
+        }
+        Dirty(surface, map);
+    }
+
+    internal void ShareExpeditionMap(EntityUid surface, EntityUid layer)
+    {
+        if (!TryComp<WGPlanetMapComponent>(surface, out var source))
+            return;
+
+        // Flight layers share the immutable survey even when the surface is outside PVS.
+        var map = EnsureComp<WGPlanetMapComponent>(layer);
+        map.Centre = source.Centre;
+        map.Radius = source.Radius;
+        map.LandingRadius = source.LandingRadius;
+        map.Terrain = source.Terrain;
+        map.Buildings = source.Buildings;
+        map.Sites = source.Sites;
+        Dirty(layer, map);
+    }
+
+    private readonly record struct SCMTerrainSource(List<IBiomeLayer> Layers, int Seed, List<Vector3> Scars);
+
+    private static TerrainSampling BeginSample(WGOrbitLayerComponent orbit, Vector2 centre, float extent, float radius)
+        => BeginSample(new SCMTerrainSource(orbit.RadarLayers, orbit.RadarSeed, orbit.RadarScars), centre, extent, radius);
+
+    private static TerrainSampling BeginSample(SCMTerrainSource source, Vector2 centre, float extent, float radius)
+    {
+        // SCM-end
         var side = (int) MathF.Ceiling(extent * 2f);
         var cell = Math.Max(MinCell, (int) MathF.Ceiling(side / 128f));
         var size = Math.Min(128, (int) MathF.Ceiling(side / (float) cell) + 1);
         var origin = new Vector2i((int) MathF.Floor(centre.X - size * cell / 2f), (int) MathF.Floor(centre.Y - size * cell / 2f));
-        return new TerrainSampling(orbit, centre, extent, radius, cell, size, origin, new byte[size * size],
+        return new TerrainSampling(source, centre, extent, radius, cell, size, origin, new byte[size * size], // SCM
             new int[Enum.GetValues<WGPlanetMapGround>().Length]);
     }
 
@@ -283,7 +341,7 @@ public sealed partial class WGPlanetMapSystem : EntitySystem
             for (var x = 0; x < s.Size; x++)
             {
                 var world = new Vector2(s.Origin.X + (x + 0.5f) * s.Cell, s.Origin.Y + (y + 0.5f) * s.Cell);
-                var ground = Classify(s.Orbit, world, s.Centre, s.Extent);
+                var ground = Classify(s.Source, world, s.Centre, s.Extent); // SCM
                 s.Cells[y * s.Size + x] = (byte) ground;
                 s.Counts[(int) ground]++;
             }
@@ -316,23 +374,23 @@ public sealed partial class WGPlanetMapSystem : EntitySystem
         };
     }
 
-    private WGPlanetMapGround Classify(WGOrbitLayerComponent orbit, Vector2 world, Vector2 centre, float extent)
+    private WGPlanetMapGround Classify(SCMTerrainSource source, Vector2 world, Vector2 centre, float extent) // SCM
     {
         if (Vector2.DistanceSquared(world, centre) > extent * extent)
             return WGPlanetMapGround.Outside;
 
-        foreach (var scar in orbit.RadarScars)
+        foreach (var scar in source.Scars) // SCM
         {
             if (Vector2.DistanceSquared(world, new Vector2(scar.X, scar.Y)) <= scar.Z * scar.Z)
                 return WGPlanetMapGround.Void;
         }
 
         var indices = world.Floored();
-        if (!_biome.TryGetBiomeTile(indices, orbit.RadarLayers, orbit.RadarSeed, (Entity<MapGridComponent>?) null, out var tile)
+        if (!_biome.TryGetBiomeTile(indices, source.Layers, source.Seed, (Entity<MapGridComponent>?) null, out var tile) // SCM
             || tile.Value.IsEmpty)
             return WGPlanetMapGround.Void;
 
-        if (_biome.TryGetEntity(indices, orbit.RadarLayers, tile.Value, orbit.RadarSeed, (Entity<MapGridComponent>?) null, out var feature)
+        if (_biome.TryGetEntity(indices, source.Layers, tile.Value, source.Seed, (Entity<MapGridComponent>?) null, out var feature) // SCM
             && FeatureGround(feature) is { } fromFeature)
             return fromFeature;
 
@@ -378,7 +436,7 @@ public sealed partial class WGPlanetMapSystem : EntitySystem
     }
 
     /// <summary>A terrain sample part way through: the grid it fills and the next row to sample.</summary>
-    private sealed record TerrainSampling(WGOrbitLayerComponent Orbit, Vector2 Centre, float Extent, float Radius, int Cell, int Size,
+    private sealed record TerrainSampling(SCMTerrainSource Source, Vector2 Centre, float Extent, float Radius, int Cell, int Size, // SCM
         Vector2i Origin, byte[] Cells, int[] Counts)
     {
         public int Row;

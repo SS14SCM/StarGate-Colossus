@@ -6,7 +6,7 @@
   limit: 2
   price: 400000 # appraised at ~347576
   category: Large
-  group: Expedition
+  group: Shipyard # SCM
   access: Mercenary
   shuttlePath: /SharedMaps/_SCM/Shuttles/Expedition/Arkalis.yml
   guidebookPage: Null

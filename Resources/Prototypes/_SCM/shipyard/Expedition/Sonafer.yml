@@ -5,7 +5,7 @@
   description: Sonafer is a new expedition shuttle, made by colloboration of NXL 22T corporations. Has a great RnD and Exepedition potential, along with transporting comfort for crew.
   price: 113000
   category: Medium
-  group: Expedition
+  group: Shipyard # SCM
   shuttlePath: /SharedMaps/_SCM/Shuttles/Expedition/Sonafer.yml
   guidebookPage: Null
   class:

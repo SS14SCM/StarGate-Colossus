@@ -1,4 +1,4 @@
-es-gun-attachments-ui-title-fmt = {CAPITALIZE($gun)} Attachments
+﻿es-gun-attachments-ui-title-fmt = {CAPITALIZE($gun)} Attachments
 es-gun-attachments-ui-label-slot-name = [bold]{CAPITALIZE($slot)}:[/bold]
 es-gun-attachments-ui-button-slot-fill = {CAPITALIZE($attachment)}
 es-gun-attachments-ui-button-slot-fill-none = Empty
@@ -19,3 +19,13 @@ es-gun-attachments-inspect-modifier-recovery-wield = - It affects wielded bonus 
 es-gun-attachments-inspect-modifier-recoil-wield = - It affects wielded bonus for recoil increase by [bold][color={$color}]{NATURALFIXED($modifier, 2)}x[/color][/bold].
 es-gun-attachments-inspect-modifier-minspread-wield = - It affects wielded bonus for minimum spread by [bold][color={$color}]{NATURALFIXED($modifier, 2)}x[/color][/bold].
 es-gun-attachments-inspect-modifier-maxspread-wield = - It affects wielded bonus for maximum spread by [bold][color={$color}]{NATURALFIXED($modifier, 2)}x[/color][/bold].
+
+scm-gun-install = Install
+scm-gun-remove = Remove
+scm-gun-held = In hand: { $module }
+scm-gun-empty-hand = No module in active hand
+scm-gun-hint = Hold a module in your active hand to install it.
+scm-gun-incompatible = This module does not fit this weapon.
+scm-gun-ready = Choose a compatible mount.
+scm-gun-occupied = Remove the installed module first.
+scm-gun-full = Free a hand to remove a module.

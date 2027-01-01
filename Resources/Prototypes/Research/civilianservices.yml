@@ -14,6 +14,7 @@
   - SeedExtractorMachineCircuitboard
   - HydroponicsTrayMachineCircuitboard
   - ReagentGrinderIndustrialMachineCircuitboard
+  - SCMGrinderCryostasisModule # SCM
 #  - PlantAnalyzer # Frontier # Commented by SCM
 #  - NFBlueprintPlantAnalyzer # Frontier # Commented by SCM
 #  - NFBlueprintPlantBagOfHolding # Frontier # Commented by SCM

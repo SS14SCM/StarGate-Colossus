@@ -28,6 +28,7 @@ public sealed partial class NavScreen : BoxContainer
     public NavScreen()
     {
         RobustXamlLoader.Load(this);
+        WgOrbitButton.AttachFlightDetails(FlightDetails); // SCM
         IoCManager.InjectDependencies(this);
         _xformSystem = _entManager.System<SharedTransformSystem>();
         _zLevels = _entManager.System<CEClientZLevelsSystem>(); // Mono

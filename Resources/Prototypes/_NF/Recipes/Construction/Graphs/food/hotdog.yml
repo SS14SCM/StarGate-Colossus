@@ -9,6 +9,7 @@
       steps:
       - tag: NFHotdog
         name: construction-graph-tag-hotdog
+        prepareMeal: true # SCM
 
   - node: hotteddog
     entity: FoodMealHotdog

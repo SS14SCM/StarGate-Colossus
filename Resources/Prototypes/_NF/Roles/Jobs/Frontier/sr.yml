@@ -38,6 +38,10 @@
   guides:
   - Caelestinus
   special:
+  # SCM-start
+  - !type:AddImplantSpecial
+    implants: [ SCMColossusTrackingImplant ]
+  # SCM-end
   - !type:AddComponentSpecial
     components:
     - type: ChatRank
@@ -57,9 +61,11 @@
     languagesSpoken:
     - SolCommon
     - Freespeak
+    - SCMColossian # SCM
     languagesUnderstood:
     - SolCommon
     - Freespeak
+    - SCMColossian # SCM
 
 - type: startingGear
   id: SrGear

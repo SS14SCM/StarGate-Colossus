@@ -6,7 +6,7 @@
   locDescription: vessel-sirius-desc # SCM
   price: 70000 # SCM: 95000 > 70000, appraised at ~60488
   category: Medium
-  group: Expedition
+  group: Shipyard # SCM
   shuttlePath: /SharedMaps/_Mono/Shuttles/CivilianExp/sirius.yml
   guidebookPage: null
   class:

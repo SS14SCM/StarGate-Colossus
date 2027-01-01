@@ -30,6 +30,13 @@
   guides:
   - Caelestinus
   special:
+  # SCM-start
+  - !type:AddImplantSpecial
+    implants: [ SCMColossusTrackingImplant ]
+  - !type:AddLanguageSpecial
+    languagesSpoken: [ SCMColossian ]
+    languagesUnderstood: [ SCMColossian ]
+  # SCM-end
 #  - !type:AddImplantSpecial  # SCM Commented
 #    implants: [ MindShieldImplant ] # Mono - remove TSFMC implant
   - !type:AddComponentSpecial
