@@ -211,11 +211,7 @@ public sealed partial class BotanySystem : EntitySystem
 
         var name = Loc.GetString(proto.DisplayName);
         // SCM-start
-        var position = Transform(user).Coordinates;
-        if (selection is { Origin.Valid: true } batch &&
-            Transform(batch.Origin).GridUid != Transform(user).GridUid)
-            position = Transform(batch.Origin).Coordinates;
-        var products = GenerateProduct(proto, position, yieldMod, selection).ToArray();
+        var products = GenerateProduct(proto, Transform(user).Coordinates, yieldMod, selection).ToArray();
         if (selection is { Origin.Valid: true } context && TryComp<PlantHolderComponent>(context.Origin, out var holder) &&
             holder.PendingHarvestBatch is { } pending)
             _popupSystem.PopupCursor(Loc.GetString("scm-harvest-pending",
@@ -256,14 +252,13 @@ public sealed partial class BotanySystem : EntitySystem
         }
 
         // Real tray batches freeze the rolled products, chemistry, history and harvest mode.
-        // When floor/mob capacity is exhausted a later attempt issues the remaining products,
-        // never re-rolls them or uses newly purchased/mutated stats.
+        // If a saved batch has remaining products, issue them without re-rolling or using newer stats.
         SCMHarvestPlan? plan = null;
         PlantHolderComponent? holder = null;
         IReadOnlyList<EntProtoId> choices;
         if (selection is { Origin.Valid: true } context && TryComp(context.Origin, out holder))
         {
-            plan = _harvestLimit.PrepareBatch(context.Origin, holder, proto, totalYield, context);
+            plan = _harvestLimit.PrepareBatch(holder, proto, totalYield, context);
             if (plan?.Batch.Snapshot is not { } frozen)
                 return Array.Empty<EntityUid>();
             proto = frozen;
@@ -294,10 +289,6 @@ public sealed partial class BotanySystem : EntitySystem
         {
             var entity = SpawnWithKnownLineage(choices[i], position);
             _randomHelper.RandomOffset(entity, 0.25f);
-            // Real harvests cannot use scatter across the ship edge to bypass the origin's loose budget.
-            if (selection is { Origin.Valid: true } batch && Transform(batch.Origin).GridUid is { } grid &&
-                Transform(entity).GridUid != grid)
-                EntityManager.System<TransformSystem>().SetCoordinates(entity, Transform(batch.Origin).Coordinates);
             products.Add(entity);
 
             var produce = EnsureComp<ProduceComponent>(entity);
@@ -317,7 +308,7 @@ public sealed partial class BotanySystem : EntitySystem
 
             if (plan != null && holder != null && selection is { } grown)
             {
-                _harvestLimit.RecordGrown(entity, grown.Origin, proto, grown.Collector);
+                _harvestLimit.RecordGrown(entity, proto, grown.Collector);
                 _harvestLimit.CommitProduct(holder, plan, i);
             }
         }

@@ -20,19 +20,42 @@ public sealed class HarvestReserveParityTest
     private const string FixtureTomatoId = "tomato";
     private const string FixtureKillertomatoId = "killerTomato";
 
+    // Exercise the real admission path without creating hundreds of expensive NPCs or physics bodies.
+    [TestCase(FixtureTomatoId, 201)]
+    [TestCase(FixtureKillertomatoId, 81)]
+    public async Task HarvestBatchDoesNotCapCultivatedProductsByGrid(string species, int size)
+    {
+        await using var pair = await PoolManager.GetServerClient(new PoolSettings { Destructive = true });
+        var server = pair.Server;
+        var map = await pair.CreateTestMap();
+        var e = server.EntMan;
+        var harvests = server.System<SCMHarvestLimitSystem>();
+        var protos = server.ResolveDependency<IPrototypeManager>();
+        await server.WaitAssertion(() =>
+        {
+            var tray = e.SpawnAttachedTo("hydroponicsTray", map.GridCoords);
+            var holder = e.GetComponent<PlantHolderComponent>(tray);
+            holder.Seed = protos.Index<SeedPrototype>(species);
+            var plan = harvests.PrepareBatch(holder, holder.Seed!, size, new(0, null, 0, tray));
+            Assert.That(plan, Is.Not.Null);
+            Assert.That(plan!.Batch.Products.Count, Is.EqualTo(size));
+            Assert.That(plan.Admitted.Count, Is.EqualTo(size), "Every rolled product must be admitted, even above the former grid limits.");
+        });
+        await pair.CleanReturnAsync();
+    }
+
     [Test]
-    public async Task PartialActualHarvestRetainsTheFrozenRemainingBatchAndReadiness()
+    public async Task ResumedFrozenHarvestIssuesTheRemainingCropOnlyOnce()
     {
         await using var pair = await PoolManager.GetServerClient(new PoolSettings { Destructive = true });
         var server = pair.Server;
         var map = await pair.CreateTestMap();
         var e = server.EntMan;
         var holders = server.System<PlantHolderSystem>();
-        var limits = server.System<SCMHarvestLimitSystem>();
+        var harvests = server.System<SCMHarvestLimitSystem>();
         var protos = server.ResolveDependency<IPrototypeManager>();
         await server.WaitAssertion(() =>
         {
-            server.CfgMan.SetCVar(SCMHarvestCVars.LooseLimit, 1);
             var user = e.SpawnAttachedTo("MobHuman", map.GridCoords);
             var direct = e.SpawnAttachedTo("FoodTomato", map.GridCoords);
             Assert.That(e.HasComponent<SCMGrownHarvestProductComponent>(direct), Is.False);
@@ -51,51 +74,37 @@ public sealed class HarvestReserveParityTest
             holder.SelectionHarvests = 2;
             holder.SelectionReadyCycles = 1;
 
-            holders.DoHarvest(tray, user, holder);
-            Assert.That(holder.Harvest, Is.True, "Partial collection cannot consume ripeness.");
-            var batch = holder.PendingHarvestBatch!;
-            Assert.That(batch, Is.Not.Null);
+            // Model a previously saved partial crop: one of three products was issued before upgrade.
+            var plan = harvests.PrepareBatch(holder, holder.Seed, 3, new(2, false, 1, tray, user))!;
+            var batch = plan.Batch;
+            harvests.CommitProduct(holder, plan, 0);
             Assert.That(batch.Products.Count, Is.EqualTo(2));
             Assert.That(batch.PriorHarvests, Is.EqualTo(2));
             Assert.That(batch.RipeCycles, Is.EqualTo(1));
-            Assert.That(holder.SelectionHarvests, Is.EqualTo(2));
+            Assert.That(holder.Harvest, Is.True);
 
-            EntityUid OnlyGrown()
-            {
-                var query = e.AllEntityQueryEnumerator<SCMGrownHarvestProductComponent>();
-                Assert.That(query.MoveNext(out var grown, out _), Is.True);
-                Assert.That(query.MoveNext(out _, out _), Is.False);
-                return grown;
-            }
-
-            var first = OnlyGrown();
-            Assert.That(limits.LooseOnGrid(map.Grid.Owner), Is.EqualTo(1));
-            holders.DoHarvest(tray, user, holder);
-            Assert.That(holder.PendingHarvestBatch, Is.SameAs(batch));
-            Assert.That(holder.PendingHarvestBatch!.Products.Count, Is.EqualTo(2));
-            Assert.That(OnlyGrown(), Is.EqualTo(first));
-
-            // A later acquired improvement affects future batches, not this already-rolled crop.
+            // New improvements affect only future crops, not the two remaining rolled products.
             holders.EnsureUniqueSeed(tray, holder);
 #pragma warning disable RA0002
             holder.Seed!.Potency = 40;
 #pragma warning restore RA0002
             Assert.That(batch.Snapshot!.EffectivePotency, Is.EqualTo(10));
-            e.DeleteEntity(first);
-            Assert.That(limits.LooseOnGrid(map.Grid.Owner), Is.Zero);
-            holders.DoHarvest(tray, user, holder);
-            Assert.That(holder.PendingHarvestBatch, Is.SameAs(batch));
-            Assert.That(batch.Products.Count, Is.EqualTo(1));
-            var second = OnlyGrown();
-            var produce = e.GetComponent<ProduceComponent>(second);
-            Assert.That(produce.Seed!.EffectivePotency, Is.EqualTo(10));
 
-            e.DeleteEntity(second);
-            holders.DoHarvest(tray, user, holder);
+            Assert.That(holders.DoHarvest(tray, user, holder), Is.True);
             Assert.That(holder.PendingHarvestBatch, Is.Null);
+            Assert.That(batch.Products, Is.Empty);
             Assert.That(holder.Harvest, Is.False);
             Assert.That(holder.SelectionHarvests, Is.EqualTo(3));
-            Assert.That(e.GetComponent<ProduceComponent>(OnlyGrown()).Seed!.EffectivePotency, Is.EqualTo(10));
+            Assert.That(holders.DoHarvest(tray, user, holder), Is.False, "A second click cannot issue another crop.");
+
+            var query = e.AllEntityQueryEnumerator<SCMGrownHarvestProductComponent>();
+            var count = 0;
+            while (query.MoveNext(out var grown, out _))
+            {
+                count++;
+                Assert.That(e.GetComponent<ProduceComponent>(grown).Seed!.EffectivePotency, Is.EqualTo(10));
+            }
+            Assert.That(count, Is.EqualTo(2), "Only the two unissued products in the saved crop are harvested.");
         });
         await pair.CleanReturnAsync();
     }
@@ -108,7 +117,6 @@ public sealed class HarvestReserveParityTest
         var map = await pair.CreateTestMap();
         var e = server.EntMan;
         var holders = server.System<PlantHolderSystem>();
-        var limits = server.System<SCMHarvestLimitSystem>();
         var factions = server.System<NpcFactionSystem>();
         var solutions = server.System<SharedSolutionContainerSystem>();
         var protos = server.ResolveDependency<IPrototypeManager>();
@@ -116,7 +124,6 @@ public sealed class HarvestReserveParityTest
 
         await server.WaitAssertion(() =>
         {
-            server.CfgMan.SetCVar(SCMHarvestCVars.TomatoLimit, 1);
             var collector = e.SpawnAttachedTo("MobHuman", map.GridCoords);
             var spectator = e.SpawnAttachedTo("MobHuman", map.GridCoords);
             var direct = e.SpawnAttachedTo("MobTomatoKiller", map.GridCoords);
@@ -130,17 +137,22 @@ public sealed class HarvestReserveParityTest
             holder.YieldMod = 1;
             var expected = BotanySystem.GetProduceChemistry(holder.Seed).Single(x => x.Reagent == "SCMFangsap").Amount;
 
-            holders.DoHarvest(tray, collector, holder);
+            Assert.That(holders.DoHarvest(tray, collector, holder), Is.True);
+            Assert.That(holder.PendingHarvestBatch, Is.Null);
+            Assert.That(holder.Harvest, Is.False);
+            Assert.That(holders.DoHarvest(tray, collector, holder), Is.False);
             var query = e.AllEntityQueryEnumerator<SCMGrownKillerTomatoComponent>();
             Assert.That(query.MoveNext(out var grown, out _), Is.True);
+            Assert.That(query.MoveNext(out var other, out _), Is.True);
             Assert.That(query.MoveNext(out _, out _), Is.False);
-            Assert.That(limits.OutstandingTomatoes(map.Grid.Owner), Is.EqualTo(1));
-            Assert.That(holder.PendingHarvestBatch!.Products.Count, Is.EqualTo(1));
-            Assert.That(e.HasComponent<GhostRoleComponent>(grown), Is.False);
-            Assert.That(e.HasComponent<GhostTakeoverAvailableComponent>(grown), Is.False);
-            Assert.That(factions.IsIgnored(grown, collector), Is.True);
-            Assert.That(factions.IsIgnored(grown, spectator), Is.False);
-            Assert.That(e.GetComponent<SCMRareHarvestReserveComponent>(grown).Cents, Is.EqualTo(expected.Value));
+            foreach (var tomato in new[] { grown, other })
+            {
+                Assert.That(e.HasComponent<GhostRoleComponent>(tomato), Is.False);
+                Assert.That(e.HasComponent<GhostTakeoverAvailableComponent>(tomato), Is.False);
+                Assert.That(factions.IsIgnored(tomato, collector), Is.True);
+                Assert.That(factions.IsIgnored(tomato, spectator), Is.False);
+                Assert.That(e.GetComponent<SCMRareHarvestReserveComponent>(tomato).Cents, Is.EqualTo(expected.Value));
+            }
 
             // Real normal product-spawn handoff, raised by both cutting and destructible
             // systems before deletion. Two chunks must receive the reserve only once.
@@ -160,11 +172,7 @@ public sealed class HarvestReserveParityTest
             e.EventBus.RaiseLocalEvent(direct, ref ev);
             Assert.That(b.GetReagentQuantity(fang), Is.EqualTo(FixedPoint2.Zero));
             Assert.That(e.GetComponent<SCMRareHarvestReserveComponent>(grown).Cents, Is.Zero);
-            e.DeleteEntity(grown);
-            Assert.That(limits.OutstandingTomatoes(map.Grid.Owner), Is.Zero);
-            holders.DoHarvest(tray, collector, holder);
-            Assert.That(holder.PendingHarvestBatch, Is.Null);
-            Assert.That(limits.OutstandingTomatoes(map.Grid.Owner), Is.EqualTo(1));
+            Assert.That(e.GetComponent<SCMRareHarvestReserveComponent>(other).Cents, Is.EqualTo(expected.Value));
         });
         await pair.CleanReturnAsync();
     }
