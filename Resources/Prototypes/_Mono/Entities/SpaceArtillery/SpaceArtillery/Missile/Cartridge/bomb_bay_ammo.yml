@@ -132,7 +132,10 @@
   - type: TargetSeeking
     acceleration: 15
     detectionRange: 1250
-    scanArc: 35
+    # SCM-start
+    scanArc: 45
+    turnRate: 75 rad
+    # SCM-end
     launchSpeed: 20
     maxSpeed: 70
     trackDelay: 0.5

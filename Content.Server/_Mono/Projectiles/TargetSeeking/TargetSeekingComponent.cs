@@ -12,6 +12,15 @@ public sealed partial class TargetSeekingComponent : Component
     [DataField]
     public float DetectionRange = 300f;
 
+    // SCM-start
+    /// <summary>Maximum path length in metres, or zero for lifetime-only expiry.</summary>
+    [DataField]
+    public float MaxFlightDistance;
+
+    public System.Numerics.Vector2? PreviousFlightPosition;
+    public float DistanceFlown;
+    // SCM-end
+
     /// <summary>
     /// Minimum angular deviation from directly facing the target.
     /// </summary>

@@ -373,7 +373,11 @@ public sealed partial class GuidebookCatalogSystem
         {
             add(prefix + "скорость, заданная орудием", Format(gunSpeed) + " м/с");
             Field("TimedDespawn", "lifetime", "время существования", " с");
-            if (Numeric(Component(components, "Projectile"), "linearDampening") == 0 && components.TryGetValue("TimedDespawn", out var lifetime))
+            // SCM-start
+            if (components.TryGetValue("TargetSeeking", out var seeker) && Numeric(seeker, "maxFlightDistance") > 0)
+                Field("TargetSeeking", "maxFlightDistance", "предельная дальность полёта", " м");
+            // SCM-end
+            else if (Numeric(Component(components, "Projectile"), "linearDampening") == 0 && components.TryGetValue("TimedDespawn", out var lifetime))
                 add(prefix + "теоретический путь без препятствий и скорости корабля", Format(gunSpeed * Numeric(lifetime, "lifetime")) + " м");
         }
         foreach (var guidance in new[] { "TargetSeeking", "TargetGuided" })

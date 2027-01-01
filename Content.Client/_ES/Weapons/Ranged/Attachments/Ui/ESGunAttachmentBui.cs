@@ -13,6 +13,7 @@ public sealed class ESGunAttachmentBui(EntityUid owner, Enum uiKey) : BoundUserI
         base.Open();
 
         _window = this.CreateWindow<ESGunAttachmentWindow>();
+        _window.OnModify += message => SendMessage(message); // SCM
         _window.Update(Owner);
     }
 
