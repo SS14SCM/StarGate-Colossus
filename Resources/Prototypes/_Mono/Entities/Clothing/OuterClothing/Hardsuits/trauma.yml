@@ -26,7 +26,7 @@
     lightMask: DoubleCone # SCM
   - type: RotatingLight
     speed: 360
-    
+
 - type: entity
   parent: [ ClothingOuterHardsuitBase, BaseSuitSiren ]
   id: ClothingOuterHardsuitTrauma
@@ -42,19 +42,21 @@
   - type: PressureProtection
     highPressureMultiplier: 0.05
     lowPressureMultiplier: 1000
+  - type: FireProtection # SCM add
+    reduction: 0.35
   - type: ExplosionResistance
     damageCoefficient: 0.6
   - type: Armor
     modifiers:
       coefficients:
-        Blunt: 0.7
+        Blunt: 0.6 # SCM 0.7 > 0.6
         Slash: 0.7
-        Piercing: 0.7
+        Piercing: 0.5 # SCM 0.7 > 0.5
         Heat: 0.8
         Radiation: 0.6
-        Caustic: 0.7
+        Caustic: 0.4 # SCM 0.7 > 0.4
   - type: StaminaDamageResistance # Mono - Stamres
-    coefficient: 0.50
+    coefficient: 0.75 # SCM 0.5 > 0.75
   - type: ClothingSpeedModifier
     walkModifier: 1.05 # SCM: 1.15 > 1.05, all suits are 0.1 slower
     sprintModifier: 1.05 # SCM: 1.15 > 1.05, all suits are 0.1 slower
