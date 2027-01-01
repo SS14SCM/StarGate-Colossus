@@ -190,7 +190,7 @@
     decals: [AuroraDecalFloorDecalKonyangFlowers]
     threshold: 0.75
     noise: { seed: 64, noiseType: OpenSimplex2, frequency: 4 }
-  # Wildlife by region (Planets/Life/verda_mobs.yml): meadow, woods and the pond shores.
+  # SCM: WGPlanetFaunaSystem selects regional encounters from _SCM/Planets/verda_fauna.yml near visitors.
   # Wildflower meadows.
   - !type:BiomeDecalLayer # SCM: collisionless flora as decals
     allowedTiles: [WGFloorVerdaMeadowGrass]
@@ -217,7 +217,7 @@
     decals: [SCMFloraDarkPackFloraDarkpackFlowerMarigold]
     threshold: 0.84
     noise: { seed: 205, noiseType: OpenSimplex2, frequency: 5 }
-  # Bees and snakes stand where a wildflower or a clump of tall grass would (same noise, a higher threshold, listed after).
+  # SCM: the encounter system checks actual flower and tall grass decals for bees and snakes.
   - !type:BiomeMetaLayer
     template: WGTemperateWoodland
     threshold: 0.2

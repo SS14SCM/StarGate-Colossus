@@ -2,6 +2,7 @@ using System.Numerics;
 using Content.Server.Ghost.Roles.Components;
 using Content.Shared.Damage;
 using Content.Shared.EntityTable;
+using Content.Shared.Ghost; // SCM
 using Content.Shared.Maps;
 using Content.Shared.Mind.Components;
 using Content.Shared.Mobs;
@@ -25,6 +26,7 @@ public sealed partial class WGPlanetFaunaSystem : EntitySystem
     public const int MaxNearby = 4;
     public const int MaxSites = 2048;
     public static readonly TimeSpan RetirementDelay = TimeSpan.FromSeconds(120);
+    internal static readonly TimeSpan ReleaseGrace = TimeSpan.FromMinutes(10); // SCM
     public static readonly TimeSpan SiteCooldown = TimeSpan.FromSeconds(180);
     [Dependency] private IPrototypeManager _proto = default!;
     [Dependency] private EntityTableSystem _tables = default!;
@@ -42,13 +44,13 @@ public sealed partial class WGPlanetFaunaSystem : EntitySystem
         public EntityUid? Source;
         public TimeSpan Cooldown = SiteCooldown;
         public LinkedListNode<(EntityUid, Vector2i)>? Order;
+        public Vector2i? VerdaCell; // SCM
     }
 
     // Coalesce dense biome markers into 8-tile cells; do not keep growing an infinite-world registry.
     private readonly Dictionary<(EntityUid, Vector2i), Site> _sites = new();
     private readonly LinkedList<(EntityUid, Vector2i)> _siteOrder = new();
     private readonly Dictionary<EntityUid, EntityUid> _living = new();
-    private readonly List<EntityUid> _expired = new();
     private readonly List<EntityCoordinates> _observers = new();
     private readonly List<EntityCoordinates> _visitors = new();
     private TimeSpan _nextUpdate;
@@ -63,13 +65,17 @@ public sealed partial class WGPlanetFaunaSystem : EntitySystem
     private void OnDamage(Entity<WGPlanetWildlifeComponent> ent, ref DamageChangedEvent args)
     {
         if (args.DamageIncreased)
+        { // SCM-start
             ent.Comp.Protected = true;
+            ent.Comp.LastNearby = _timing.CurTime;
+        } // SCM-end
     }
 
     private void OnParentChanged(Entity<WGPlanetWildlifeComponent> ent, ref EntParentChangedMessage args)
     {
         if (args.Transform.ParentUid != ent.Comp.Ground)
             ent.Comp.Protected = true;
+        ent.Comp.LastNearby = _timing.CurTime; // SCM: a released animal gets the full grace period.
     }
 
     private void OnMapInit(Entity<WGPlanetFaunaSpawnerComponent> ent, ref MapInitEvent args)
@@ -120,7 +126,7 @@ public sealed partial class WGPlanetFaunaSystem : EntitySystem
             if (session.AttachedEntity is not { } uid || !TryComp(uid, out TransformComponent? xform))
                 continue;
             AddObserver(xform);
-            if (xform.MapUid is { } ground && HasComp<BiomeComponent>(ground))
+            if (xform.MapUid is { } ground && HasComp<BiomeComponent>(ground) && IsVisitor(uid)) // SCM
                 _visitors.Add(_transform.WithEntityId(xform.Coordinates, ground));
             // Orbital/atmospheric viewers protect animals they can see, but never seed surface encounters.
             foreach (var view in session.ViewSubscriptions)
@@ -129,6 +135,11 @@ public sealed partial class WGPlanetFaunaSystem : EntitySystem
         }
         RefreshPopulation(_observers, _visitors);
     }
+
+    // SCM-start
+    internal bool IsVisitor(EntityUid uid) => !HasComp<GhostComponent>(uid) &&
+        TryComp<MobStateComponent>(uid, out var state) && state.CurrentState == MobState.Alive;
+    // SCM-end
 
     private void AddObserver(TransformComponent xform)
     {
@@ -140,32 +151,36 @@ public sealed partial class WGPlanetFaunaSystem : EntitySystem
     public void RefreshPopulation(IReadOnlyList<EntityCoordinates> observers, IReadOnlyList<EntityCoordinates>? visitors = null)
     {
         visitors ??= observers;
-        _expired.Clear();
-        foreach (var (uid, ground) in _living)
+        // SCM-start: only count live animals on their home map. Returning cargo counts again.
+        _living.Clear();
+        var living = AllEntityQuery<WGPlanetWildlifeComponent, MobStateComponent, TransformComponent>();
+        while (living.MoveNext(out var uid, out var wildlife, out var state, out var xform))
         {
-            if (TerminatingOrDeleted(uid) || !TryComp<MobStateComponent>(uid, out var state) || state.CurrentState == MobState.Dead)
+            var ground = wildlife.Ground;
+            if (state.CurrentState == MobState.Dead || TerminatingOrDeleted(ground) || TerminatingOrDeleted(uid) ||
+                EntityManager.IsQueuedForDeletion(uid))
+                continue;
+            if (HasComp<ActorComponent>(uid) || TryComp<MindContainerComponent>(uid, out var mind) && mind.HasMind)
             {
-                _expired.Add(uid);
-                continue;
-            }
-            var wildlife = Comp<WGPlanetWildlifeComponent>(uid);
-            var xform = Transform(uid);
-            if (xform.ParentUid != ground || HasComp<ActorComponent>(uid) ||
-                TryComp<MindContainerComponent>(uid, out var mind) && mind.HasMind)
+                wildlife.VerdaRoamer = false;
                 wildlife.Protected = true;
-            if (xform.ParentUid != ground || TerminatingOrDeleted(ground))
+            }
+            if (xform.MapUid != ground)
                 continue;
-            var pos = _transform.WithEntityId(xform.Coordinates, ground);
-            if (NearObserver(pos, observers, 96))
+            if (xform.ParentUid != ground)
+                wildlife.Protected = true;
+            var delay = wildlife.Protected ? ReleaseGrace : RetirementDelay;
+            if (xform.ParentUid != ground || NearObserver(xform.Coordinates, observers, 96))
                 wildlife.LastNearby = _timing.CurTime;
-            else if (!wildlife.Protected && !MetaData(uid).EntityPaused && _timing.CurTime - wildlife.LastNearby >= RetirementDelay)
+            else if ((!wildlife.Protected || wildlife.VerdaRoamer) && !MetaData(uid).EntityPaused &&
+                     _timing.CurTime - wildlife.LastNearby >= delay)
             {
                 QueueDel(uid);
-                _expired.Add(uid);
+                continue;
             }
+            _living.Add(uid, ground);
         }
-        foreach (var uid in _expired)
-            _living.Remove(uid);
+        // SCM-end
         foreach (var key in new List<(EntityUid, Vector2i)>(_sites.Keys))
             if (TerminatingOrDeleted(key.Item1) ||
                 _sites[key].Source is { } source &&
@@ -176,7 +191,13 @@ public sealed partial class WGPlanetFaunaSystem : EntitySystem
                 _sites.Remove(key);
             }
 
+        // SCM-start
+        if (visitors.Count == 0 || _living.Count >= MaxTotal)
+            return;
         var candidates = new List<Site>();
+        AddVerdaCandidates(visitors, observers, candidates);
+        var chunkBudget = 4;
+        // SCM-end
         foreach (var site in _sites.Values)
         {
             if (site.NextSpawn <= _timing.CurTime && NearObserver(site.Coordinates, visitors, 64) &&
@@ -205,6 +226,14 @@ public sealed partial class WGPlanetFaunaSystem : EntitySystem
             }
             if (_living.Count >= MaxTotal || local >= MaxPerPlanet || nearby >= MaxNearby)
                 continue;
+            // SCM-start
+            if (site.VerdaCell is { } cell)
+            {
+                SpawnVerdaGroup(site, cell, visitors, observers, Math.Min(MaxPerPlanet - local, MaxTotal - _living.Count),
+                    ref chunkBudget, ref spawned);
+                continue;
+            }
+            // SCM-end
             var spawnCoordinates = site.Coordinates;
             // A sack occupies its own tile. Try a bounded ring beside it, never inside a wall.
             if (site.Source != null)
@@ -231,25 +260,36 @@ public sealed partial class WGPlanetFaunaSystem : EntitySystem
             {
                 if (_living.Count >= MaxTotal || local >= MaxPerPlanet || nearby >= MaxNearby || spawned >= 4)
                     break;
-                var uid = EntityManager.CreateEntityUninitialized(prototype, spawnCoordinates);
-                RemComp<GhostRoleComponent>(uid);
-                RemComp<GhostTakeoverAvailableComponent>(uid);
-                EntityManager.InitializeAndStartEntity(uid);
-                if (!HasComp<MobStateComponent>(uid))
-                {
-                    QueueDel(uid);
+                if (!SpawnWildlife(prototype, spawnCoordinates)) // SCM
                     continue;
-                }
-                var wildlife = EnsureComp<WGPlanetWildlifeComponent>(uid);
-                wildlife.Ground = ground;
-                wildlife.LastNearby = _timing.CurTime;
-                _living.Add(uid, ground);
                 local++;
                 nearby++;
                 spawned++;
             }
         }
     }
+
+    // SCM-start
+    private bool SpawnWildlife(EntProtoId prototype, EntityCoordinates coordinates, bool verdaRoamer = false)
+    {
+        var uid = EntityManager.CreateEntityUninitialized(prototype, coordinates);
+        RemComp<GhostRoleComponent>(uid);
+        RemComp<GhostTakeoverAvailableComponent>(uid);
+        EntityManager.InitializeAndStartEntity(uid);
+        if (!HasComp<MobStateComponent>(uid))
+        {
+            QueueDel(uid);
+            return false;
+        }
+
+        var wildlife = EnsureComp<WGPlanetWildlifeComponent>(uid);
+        wildlife.Ground = coordinates.EntityId;
+        wildlife.VerdaRoamer = verdaRoamer;
+        wildlife.LastNearby = _timing.CurTime;
+        _living.Add(uid, wildlife.Ground);
+        return true;
+    }
+    // SCM-end
 
     private static bool NearObserver(EntityCoordinates position, IReadOnlyList<EntityCoordinates> observers, float range)
     {

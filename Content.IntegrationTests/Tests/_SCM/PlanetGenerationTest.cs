@@ -4,6 +4,7 @@
  * See AGPLv3.txt for details.
  */
 #nullable enable
+using System.Collections.Generic; // SCM
 using System.Linq;
 using System.Numerics;
 using Content.IntegrationTests.Tests._WG.Planets;
@@ -82,6 +83,93 @@ public sealed class PlanetGenerationTest
         await PlanetFixture.Teardown(pair, layers);
         await pair.CleanReturnAsync();
     }
+
+    // SCM-start
+    [Test]
+    public async Task VerdaWildlifeNeedsVisitorsAndReleasesTransportedAnimals()
+    {
+        await using var pair = await PoolManager.GetServerClient(new PoolSettings { Dirty = true });
+        await PlanetFixture.EnableFeature(pair);
+        var layers = await PlanetFixture.BuildStandalone(pair);
+        var server = pair.Server;
+        var entities = server.EntMan;
+        await server.WaitAssertion(() =>
+        {
+            var fauna = server.System<WGPlanetFaunaSystem>();
+            var transform = server.System<SharedTransformSystem>();
+            var ground = layers[0];
+            var visitors = new List<EntityCoordinates>();
+            for (var x = -192; x <= 192; x += 96)
+            for (var y = -192; y <= 192; y += 96)
+                visitors.Add(new EntityCoordinates(ground, x, y));
+
+            var ghost = entities.SpawnAttachedTo("MobObserver", visitors[0]);
+            var explorer = entities.SpawnAttachedTo("MobHuman", visitors[1]);
+            Assert.That(fauna.IsVisitor(ghost), Is.False);
+            Assert.That(fauna.IsVisitor(explorer), Is.True);
+            fauna.RefreshPopulation(visitors, System.Array.Empty<EntityCoordinates>());
+            Assert.That(Population(), Is.Empty);
+
+            var record = entities.EnsureComponent<WGPlanetPoiComponent>(ground);
+            var city = new WGPlanetPoiSite { City = true, Bounds = new Box2i(-300, -300, 300, 300) };
+            record.Sites.Add(city);
+            fauna.RefreshPopulation(visitors);
+            Assert.That(Population(), Is.Empty, "Reserved city");
+            record.Sites.Remove(city);
+
+            var before = 0;
+            for (var i = 0; i < 24 && before < WGPlanetFaunaSystem.MaxPerPlanet; i++)
+            {
+                fauna.RefreshPopulation(visitors);
+                var now = Population().Count;
+                Assert.That(now - before, Is.InRange(0, 4));
+                before = now;
+            }
+            var animals = Population();
+            Assert.That(animals, Has.Count.EqualTo(WGPlanetFaunaSystem.MaxPerPlanet));
+            Assert.That(animals.Values.Select(p => p.Floored()), Is.Unique);
+            var biome = entities.GetComponent<BiomeComponent>(ground);
+            foreach (var pos in animals.Values)
+            {
+                var distance = visitors.Min(observer => Vector2.Distance(observer.Position, pos));
+                Assert.That(distance, Is.InRange(24f, 64f));
+                Assert.That(server.System<BiomeSystem>().WgIsWater((ground, biome), pos.Floored()), Is.False);
+            }
+
+            var (passenger, start) = animals.First();
+            transform.SetCoordinates(passenger, new EntityCoordinates(layers[^1], Vector2.Zero));
+            for (var i = 0; i < 4 && Population().Count < before; i++)
+                fauna.RefreshPopulation(visitors);
+            Assert.That(Population(), Has.Count.EqualTo(before));
+            Assert.That(entities.GetComponent<WGPlanetWildlifeComponent>(passenger).Protected);
+            transform.SetCoordinates(passenger, new EntityCoordinates(ground, start));
+            fauna.RefreshPopulation(visitors);
+            Assert.That(Population(), Has.Count.EqualTo(before + 1), "Returning cargo must not be deleted");
+
+            var released = entities.GetComponent<WGPlanetWildlifeComponent>(passenger);
+            released.LastNearby -= WGPlanetFaunaSystem.RetirementDelay;
+            fauna.RefreshPopulation(System.Array.Empty<EntityCoordinates>());
+            Assert.That(entities.IsQueuedForDeletion(passenger), Is.False);
+            released.LastNearby -= WGPlanetFaunaSystem.ReleaseGrace;
+            fauna.RefreshPopulation(System.Array.Empty<EntityCoordinates>());
+            Assert.That(entities.IsQueuedForDeletion(passenger), Is.True, "An abandoned wild animal must eventually free its slot");
+
+            Dictionary<EntityUid, Vector2> Population()
+            {
+                var result = new Dictionary<EntityUid, Vector2>();
+                var query = entities.AllEntityQueryEnumerator<WGPlanetWildlifeComponent, TransformComponent>();
+                while (query.MoveNext(out var uid, out _, out var xform))
+                {
+                    if (xform.MapUid == ground)
+                        result.Add(uid, transform.GetWorldPosition(uid));
+                }
+                return result;
+            }
+        });
+        await PlanetFixture.Teardown(pair, layers);
+        await pair.CleanReturnAsync();
+    }
+    // SCM-end
 
     [Test]
     public async Task InvalidBasementDiscardsTheWholeStack()

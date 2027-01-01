@@ -135,22 +135,20 @@ public sealed partial class GradualMapDeletionSystem : EntitySystem
                 if (expanded)
                     child = children.Pop();
 
-                if (TerminatingOrDeleted(child))
-                    continue;
-
-                // -- Грид разбирается по частям: сначала его дети, потом он сам
-                if (!expanded && _gridQuery.HasComp(child))
+                // -- За время ожидания объект или весь его грид могли сменить карту.
+                if (!TerminatingOrDeleted(child) && Transform(child).MapUid == map)
                 {
-                    children.Push(child);
-                    children.Push(GridChildrenDone);
-                    PushChildren(child, children);
-                    continue;
+                    // -- Грид разбирается по частям: сначала его дети, потом он сам
+                    if (!expanded && _gridQuery.HasComp(child))
+                    {
+                        children.Push(child);
+                        children.Push(GridChildrenDone);
+                        PushChildren(child, children);
+                    }
+                    else
+                        Del(child);
                 }
-                // SCM-end
 
-                Del(child);
-
-                // SCM-start
                 var now = Stopwatch.GetTimestamp();
                 if (Stopwatch.GetElapsedTime(started, now) >= _budget ||
                     entry.Budget is { } limit && Stopwatch.GetElapsedTime(mapStart, now) >= limit)

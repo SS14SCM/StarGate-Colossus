@@ -1,0 +1,51 @@
+{
+  "version": 1,
+  "license": "CC-BY-SA-3.0",
+  "copyright": "tgstation, Citadel, SPLURT, BlueMoon and NovaSector contributors. Converted from https://github.com/BlueMoon-Labs/MOLOT-BlueMoon-Station/blob/e9ece923dd956fb78ae6cb83e1eaaf259b61a432/icons/mob/mutant_bodyparts.dmi. Definitions: code/modules/mob/dead/new_player/sprite_accessories/horns.dm. Palette regions split into tintable layers; origin preserved with transparent padding. / tgstation, Citadel, SPLURT, BlueMoon and NovaSector contributors. Converted from https://github.com/BlueMoon-Labs/MOLOT-BlueMoon-Station/blob/e9ece923dd956fb78ae6cb83e1eaaf259b61a432/modular_splurt/icons/mob/mutant_bodyparts.dmi. Definitions: modular_splurt/code/modules/mob/dead/new_player/sprite_accesories/horns.dm. Palette regions split into tintable layers; origin preserved with transparent padding. / Oni horn selection from DeepLagoon-Station 259bad8c08c10536ad20c48fb1cf2e8b58b88b00, ported by c_quarian (discord)",
+  "size": {
+    "x": 32,
+    "y": 32
+  },
+  "states": [
+    {
+      "name": "short",
+      "directions": 4
+    },
+    {
+      "name": "swept_back",
+      "directions": 4
+    },
+    {
+      "name": "curled_tips",
+      "directions": 4
+    },
+    {
+      "name": "chipped",
+      "directions": 4
+    },
+    {
+      "name": "chipped_left",
+      "directions": 4
+    },
+    {
+      "name": "chipped_right",
+      "directions": 4
+    },
+    {
+      "name": "small_curls",
+      "directions": 4
+    },
+    {
+      "name": "angular",
+      "directions": 4
+    },
+    {
+      "name": "hollowpoint",
+      "directions": 4
+    },
+    {
+      "name": "pointed",
+      "directions": 4
+    }
+  ]
+}

@@ -1,0 +1,8 @@
+- type: entity
+  id: SCMFoodMeatGame
+  parent: FoodMeat
+  name: raw game meat
+  description: A dark red cut of game. Cook it as a steak or use it in place of ordinary raw meat.
+  components:
+  - type: Sprite
+    color: "#E5BDBD"

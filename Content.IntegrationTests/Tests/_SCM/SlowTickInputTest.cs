@@ -218,6 +218,81 @@ public sealed class SlowTickInputTest
     }
 
     [Test]
+    public async Task SlowTickRestoresOnlyItsOwnProfilerSettings()
+    {
+        await using var pair = await PoolManager.GetServerClient(new PoolSettings { Dirty = true });
+        var server = pair.Server;
+        await server.WaitAssertion(() =>
+        {
+            var cfg = server.CfgMan;
+            var prof = server.ResolveDependency<ProfManager>();
+            var report = server.System<SlowTickReportSystem>();
+            void Check(bool enabled, int size)
+            {
+                Assert.That(cfg.GetCVar(CVars.ProfEnabled), Is.EqualTo(enabled));
+                Assert.That(prof.IsEnabled, Is.EqualTo(enabled));
+                Assert.That(cfg.GetCVar(CVars.ProfBufferSize), Is.EqualTo(size));
+                Assert.That(prof.Buffer.LogBuffer.Length, Is.EqualTo(size));
+            }
+
+            cfg.SetCVar(PerformanceCVars.SlowTickThresholdMs, 0f);
+            cfg.SetCVar(PerformanceCVars.SlowTickProfile, true);
+            cfg.SetCVar(CVars.ProfEnabled, false);
+            cfg.SetCVar(CVars.ProfBufferSize, 8192);
+            Check(false, 8192);
+            cfg.SetCVar(PerformanceCVars.SlowTickThresholdMs, 250f);
+            Check(true, 65536);
+            cfg.SetCVar(PerformanceCVars.SlowTickSummaryMinutes, 0f);
+            Check(true, 65536); // Detailed slow tick warnings are still enabled.
+            cfg.SetCVar(PerformanceCVars.SlowTickThresholdMs, 0f);
+            Check(false, 8192);
+
+            cfg.SetCVar(PerformanceCVars.SlowTickThresholdMs, 250f);
+            Check(true, 65536);
+            cfg.SetCVar(PerformanceCVars.SlowTickProfile, false);
+            Check(false, 8192);
+
+            // An independent profiler should keep its buffer and collect its own samples.
+            cfg.SetCVar(CVars.ProfEnabled, true);
+            foreach (var size in new[] { 8192, 131072 })
+            {
+                cfg.SetCVar(CVars.ProfBufferSize, size);
+                var original = prof.Buffer.LogBuffer;
+                cfg.SetCVar(PerformanceCVars.SlowTickProfile, true);
+                Check(true, size);
+                cfg.SetCVar(PerformanceCVars.SlowTickProfile, false);
+                Check(true, size);
+                Assert.That(prof.Buffer.LogBuffer, Is.SameAs(original));
+            }
+            Assert.That(report.ReadConfig(), Does.Contain("scm.slow_tick.profile=False, collecting=False"));
+            cfg.SetCVar(PerformanceCVars.SlowTickSummaryMinutes, 0.00000001f);
+            server.Timing.StartFrame();
+            report.PreEngine();
+            prof.WriteValue("ExternalProfilerSystem", new ProfValue
+            {
+                Type = ProfValueType.TimeAllocSample,
+                TimeAllocSample = new TimeAndAllocSample { Time = 0.100f },
+            });
+            report.PostEngine();
+            report.PreEngine();
+            Assert.That(report.ReadSummary(), Does.Contain("Tick summary ").And.Not.Contain("ExternalProfilerSystem"));
+
+            // A live admin change must survive both a warning threshold edit and shutdown of diagnostics.
+            cfg.SetCVar(CVars.ProfEnabled, false);
+            cfg.SetCVar(CVars.ProfBufferSize, 4096);
+            cfg.SetCVar(PerformanceCVars.SlowTickProfile, true);
+            Check(true, 65536);
+            cfg.SetCVar(CVars.ProfBufferSize, 16384);
+            cfg.SetCVar(CVars.ProfEnabled, false);
+            cfg.SetCVar(PerformanceCVars.SlowTickThresholdMs, 180f);
+            Check(false, 16384);
+            cfg.SetCVar(PerformanceCVars.SlowTickThresholdMs, 0f);
+            Check(false, 16384);
+        });
+        await pair.CleanReturnAsync();
+    }
+
+    [Test]
     public async Task DebugConsoleReadsBudgetMissesWithoutChangingThreshold()
     {
         await using var pair = await PoolManager.GetServerClient(new PoolSettings { Connected = true, Dirty = true });

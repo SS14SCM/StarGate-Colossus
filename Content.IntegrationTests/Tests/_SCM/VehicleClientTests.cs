@@ -1459,7 +1459,7 @@ public sealed class VehicleClientTests
     [TestCase("SCMVehicleBuggyOneMan", "MuzzleFlashEffect", 5.5f, 13f)]
     // M34A2 едет на запад и стреляет на восток. Опора (6, 10), срез в 88 пикселях от оси.
     [TestCase("SCMVehicleTankLongstreetOneMan", "MuzzleFlashEffect", 94f, 10f)]
-    [TestCase("SCMVehicleTankTyphoonAceOneMan", "MuzzleFlashEffect", 88f, 5.5f)]
+    [TestCase("SCMVehicleTankTyphoonAceOneMan", "MuzzleFlashEffect", 88f, 9.5f)]
     [TestCase("SCMVehicleTankSSP2BastionRailgunOneMan", "MuzzleFlashEffect", 94f, 10f)]
     public async Task MovingTurretFiresFromVisibleBarrel(string prototype, string flashId, float barrelX, float barrelY)
     {
@@ -1475,7 +1475,8 @@ public sealed class VehicleClientTests
                 return rotation.RotateVec(Vector2.UnitY * ringOffset) + Vector2.UnitY * barrelY;
 
             var frame = VehicleTurretSystem.GetSpriteDirection(rotation, SpriteComponent.DirectionBias);
-            return (rotation - frame.ToAngle()).RotateVec(Vector2.UnitY * barrelY);
+            // С корпусом вращается только погон. Высота оси над ним остаётся вертикальной.
+            return (rotation - frame.ToAngle()).RotateVec(Vector2.UnitY * 5.5f) + Vector2.UnitY * 4f;
         }
 
         var bias = hoverTank ? 0.24f : 0.12f;

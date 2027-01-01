@@ -40,6 +40,28 @@ public sealed partial class BiomeSystem
         return biome.Comp.ModifiedTiles.TryGetValue(chunkOrigin, out var modified) && modified.Contains(index);
     }
 
+    // SCM-start
+    internal bool WgIsChunkActive(Entity<BiomeComponent> biome, Vector2i tile, out Vector2i chunk)
+    {
+        chunk = SharedMapSystem.GetChunkIndices(tile, ChunkSize) * ChunkSize;
+        return biome.Comp.LoadedChunks.Contains(chunk) && !WgIsStashed(biome.Owner, chunk);
+    }
+
+    internal bool WgTryLoadWildlifeChunk(Entity<BiomeComponent, MapGridComponent> biome, Vector2i tile, ref int remaining)
+    {
+        if (WgIsChunkActive((biome.Owner, biome.Comp1), tile, out var chunk))
+            return true;
+        if (remaining <= 0 || _wgLoadBudgetMs > 0 && _wgLoadSpentMs >= _wgLoadBudgetMs)
+            return false;
+
+        remaining--;
+        _wgLoadWatch.Restart();
+        WgLoadChunk(biome, chunk, hold: false);
+        _wgLoadSpentMs += _wgLoadWatch.Elapsed.TotalMilliseconds;
+        return true;
+    }
+    // SCM-end
+
     /// <summary>
     /// Loads one biome chunk by hand and holds it: the planet unloader leaves it until <see cref="WgUnloadChunk"/>.
     /// Claims LoadedChunks first, as LoadChunk throws on a repeat. Not held, it goes by the unloader's rules.

@@ -11,6 +11,7 @@ using System.Linq;
 using System.Numerics;
 using Content.Server._CE.ZLevels.Core;
 using Content.Server._WG.Planets;
+using Content.Server._WG.Planets.Flight; // SCM
 using Content.Server.Doors.Systems;
 using Content.Server.Shuttles.Components;
 using Content.Server.Shuttles.Systems;
@@ -34,6 +35,23 @@ namespace Content.IntegrationTests.Tests._SCM;
 [TestFixture]
 public sealed class PlanetFlightSafetyTests
 {
+    // SCM-start
+    [Test]
+    public void IdleBurnPreservesTheOriginalDamageSchedule()
+    {
+        var cooldown = TimeSpan.FromSeconds(2);
+        var first = TimeSpan.FromSeconds(2);
+        Assert.That(ThrusterSystem.NextBurnAfterIdle(first, cooldown, TimeSpan.FromSeconds(1)), Is.EqualTo(first));
+        // A contact can start on the tick a burn falls due, even after a long idle period.
+        var due = TimeSpan.FromSeconds(120);
+        Assert.That(ThrusterSystem.NextBurnAfterIdle(first, cooldown, due - TimeSpan.FromTicks(1)), Is.EqualTo(due));
+        Assert.That(ThrusterSystem.NextBurnAfterIdle(first, cooldown, due), Is.EqualTo(due + cooldown));
+        // AutoPausedField shifts the original schedule by the time the entity was paused.
+        var paused = TimeSpan.FromMilliseconds(730);
+        Assert.That(ThrusterSystem.NextBurnAfterIdle(first + paused, cooldown, due), Is.EqualTo(due + paused));
+    }
+    // SCM-end
+
     [Test]
     public async Task StraightAscentRestoresControl()
     {
@@ -89,6 +107,15 @@ public sealed class PlanetFlightSafetyTests
         });
         await RunWorldSeconds(pair, 4f);
         var groundDamping = body.LinearDamping;
+        // SCM-start
+        var engines = server.System<WGThrusterIndexSystem>().ThrustersOn(hull)!;
+        var ordinary = engines.First(uid => entities.GetComponent<ThrusterComponent>(uid).Type == ThrusterType.Linear &&
+            !entities.HasComponent<Content.Shared._WG.Planets.Flight.WGLandingThrusterComponent>(uid));
+        var state = entities.GetComponent<WGAtmosphereThrusterComponent>(ordinary);
+        var engine = entities.GetComponent<ThrusterComponent>(ordinary);
+        Assert.That(state.Atmospheric, Is.True);
+        Assert.That(engine.Thrust, Is.EqualTo(state.RatedThrust * ThrusterSystem.WgAtmosphereThrustMultiplier));
+        // SCM-end
         Assert.That(body.LinearVelocity, Is.EqualTo(Vector2.Zero));
         Assert.That(body.AngularVelocity, Is.Zero);
 
@@ -102,6 +129,11 @@ public sealed class PlanetFlightSafetyTests
         });
         await Reach(sector, 20);
         await RunWorldSeconds(pair, 3f);
+        // SCM-start
+        Assert.That(state.Atmospheric, Is.False);
+        Assert.That(state.Cooling, Is.False);
+        Assert.That(engine.Thrust, Is.EqualTo(state.RatedThrust));
+        // SCM-end
 
         Assert.That(entities.GetComponent<ShuttleConsoleComponent>(console).SubscribedPilots, Does.Contain(pilot));
         var modifier = entities.GetComponent<ShuttleComponent>(hull).DampingModifier;

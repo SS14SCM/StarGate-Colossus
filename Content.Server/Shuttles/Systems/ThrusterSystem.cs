@@ -332,6 +332,7 @@ public sealed partial class ThrusterSystem : EntitySystem
 
     private void OnThrusterShutdown(EntityUid uid, ThrusterComponent component, ref ComponentShutdown args) // SCM
     {
+        _burnContacts.Remove(uid); // SCM
         DisableThruster(uid, component);
     }
 
@@ -562,6 +563,7 @@ public sealed partial class ThrusterSystem : EntitySystem
         }
 
         component.Colliding.Clear();
+        _burnContacts.Remove(uid); // SCM
         RefreshCenter(uid, shuttleComponent);
     }
 
@@ -602,6 +604,23 @@ public sealed partial class ThrusterSystem : EntitySystem
 
     #region Burning
 
+    // SCM-start
+    private readonly HashSet<EntityUid> _burnContacts = new();
+    private readonly List<EntityUid> _burnEngines = new();
+    private readonly List<EntityUid> _burnTargets = new();
+    private TimeSpan? _lastBurnSweep;
+
+    // Skip only intervals that ended on earlier ticks. The current tick can still deal damage.
+    internal static TimeSpan NextBurnAfterIdle(TimeSpan next, TimeSpan cooldown, TimeSpan previous)
+    {
+        if (next > previous || cooldown <= TimeSpan.Zero)
+            return next;
+
+        var remaining = cooldown.Ticks - (previous - next).Ticks % cooldown.Ticks;
+        return previous + TimeSpan.FromTicks(remaining);
+    }
+    // SCM-end
+
     public override void Update(float frameTime)
     {
         base.Update(frameTime);
@@ -609,24 +628,37 @@ public sealed partial class ThrusterSystem : EntitySystem
         WgUpdateAtmosphereThrusters(); // WOLFGATE(Planets): atmospheric efficiency and continuous power demand.
         WgUpdateCrashThrust(); // WOLFGATE(Planets): severed engines retain their last firing command while powered.
 
-        var query = EntityQueryEnumerator<ThrusterComponent>();
+        // SCM-start
         var curTime = _timing.CurTime;
+        var previous = _lastBurnSweep;
+        _lastBurnSweep = curTime;
+        if (_burnContacts.Count == 0)
+            return;
 
-        while (query.MoveNext(out var comp))
+        // Damage callbacks can remove a fixture or an entire engine during this pass.
+        _burnEngines.Clear();
+        _burnEngines.AddRange(_burnContacts);
+        foreach (var engine in _burnEngines)
         {
+            if (!TryComp<ThrusterComponent>(engine, out var comp) || IsPaused(engine))
+                continue;
+
+            // Wait for AutoPausedField to shift the deadline if the contact started during a pause.
+            if (previous is { } last && comp.NextFire <= last)
+                comp.NextFire = NextBurnAfterIdle(comp.NextFire, comp.FireCooldown, last);
             if (comp.NextFire > curTime)
                 continue;
 
             comp.NextFire += comp.FireCooldown;
-
             if (!comp.Firing || comp.Colliding.Count == 0 || comp.Damage == null)
                 continue;
 
-            foreach (var uid in comp.Colliding.ToArray())
-            {
+            _burnTargets.Clear();
+            _burnTargets.AddRange(comp.Colliding);
+            foreach (var uid in _burnTargets)
                 _damageable.TryChangeDamage(uid, comp.Damage);
-            }
         }
+        // SCM-end
     }
 
     private void OnStartCollide(EntityUid uid, ThrusterComponent component, ref StartCollideEvent args)
@@ -634,6 +666,7 @@ public sealed partial class ThrusterSystem : EntitySystem
         if (args.OurFixtureId != BurnFixture)
             return;
 
+        _burnContacts.Add(uid); // SCM
         component.Colliding.Add(args.OtherEntity);
     }
 
@@ -643,6 +676,10 @@ public sealed partial class ThrusterSystem : EntitySystem
             return;
 
         component.Colliding.Remove(args.OtherEntity);
+        // SCM-start
+        if (component.Colliding.Count == 0)
+            _burnContacts.Remove(uid);
+        // SCM-end
     }
 
     /// <summary>

@@ -119,10 +119,18 @@ public abstract partial class SharedBiomeSystem : EntitySystem
             // SCM-start: use the same shoreline for terrain, the seabed and the scanner.
             if (layer is BiomeTileLayer { WGIslandRadius: > 0 } band)
             {
-                if (!band.WGInsideIsland(indices))
+                var material = band.Tile;
+                if (band.SCMIsland != NerisIsland.None)
+                {
+                    if (!band.TryNerisTile(indices, out material))
+                        continue;
+                    if (band.Tile.Id == "WGIslandBase")
+                        material = ProtoManager.Index(material).WGSeabedTile ?? "WGIslandBase";
+                }
+                else if (!band.WGInsideIsland(indices))
                     continue;
 
-                tile = MakeTile(indices, GetNoise(band.Noise, seed), ProtoManager.Index(band.Tile), band.Variants);
+                tile = MakeTile(indices, GetNoise(band.Noise, seed), ProtoManager.Index(material), band.Variants);
                 return true;
             }
             // SCM-end

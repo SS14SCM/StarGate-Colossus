@@ -242,7 +242,8 @@
   - type: VehicleTurret
     sprite: _SCM/Structures/Vehicles/Tank/platform.rsi
     # SCM-start
-    pivotHeightPixels: 0
+    # Центр погона на кадре выше на 5,5 px. Ось орудия ещё на 4 px выше середины бокового силуэта башни.
+    pivotHeightPixels: 4
     pixelOffsets:
       South: 0, 5.5
       North: 0, 5.5

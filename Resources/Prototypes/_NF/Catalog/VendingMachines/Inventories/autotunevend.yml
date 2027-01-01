@@ -2,7 +2,7 @@
   id: AutoTuneVendInventory
   startingInventory:
     # SCM-start
-    PortableBoombox: 2
+    PortableBoombox: 10
     BoomboxMusicChipStandard: 5
     # SCM-end
     TrumpetInstrument: 2

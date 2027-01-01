@@ -14,6 +14,10 @@ using Content.Server._WG.Liquids;
 using Content.Server._WG.PlanetMap;
 using Content.Server._WG.Planets.Bounds;
 using Content.Server.Construction;
+using Content.Server.Power.Generator;
+using Content.Shared.Chemistry.EntitySystems;
+using Content.Shared.FixedPoint;
+using Content.Shared.Parallax.Biomes.Layers;
 using Content.Shared.Light.Components;
 using Content.Shared.Light.EntitySystems;
 using Content.Shared.Paper;
@@ -44,6 +48,8 @@ public sealed class NerisGenerationTest
     private static readonly ProtoId<WGPlanetSurfacePrototype> Surface = "WGSurfaceNeris";
 
     // SCM-start
+    private static readonly string[] RequiredSites = { "relay", "pontoon", "shelter", "habitat", "wreck", "cove", "signal" };
+
     [TestCase(false)]
     [TestCase(true)]
     public async Task RequiredSitesYieldAndDiscardInterruptedNetwork(bool replaceSeabed)
@@ -71,7 +77,7 @@ public sealed class NerisGenerationTest
         });
 
         var count = 0;
-        var interruptAt = replaceSeabed ? 3 : 5;
+        var interruptAt = replaceSeabed ? 3 : RequiredSites.Length;
         for (var tick = 0; tick < 320 && count < interruptAt; tick++)
         {
             await server.WaitRunTicks(1);
@@ -131,14 +137,80 @@ public sealed class NerisGenerationTest
             var stack = entities.GetComponent<WGPlanetNetworkComponent>(network!.Value);
             Assert.That(stack.GenerationState, Is.EqualTo(WGPlanetGenerationState.Ready));
             var sea = entities.GetComponent<WGOceanLayerComponent>(stack.GroundMap);
-            Assert.That(sea.Sites.Keys, Is.EquivalentTo(new[] { "relay", "pontoon", "shelter", "habitat", "wreck" }));
+            Assert.That(sea.Sites.Keys, Is.EquivalentTo(RequiredSites));
             Assert.That(sea.LandingPlaced, Is.True);
+            CheckIsletFlora(entities, stack.GroundMap, sea);
             var snapshot = sea.Sites.ToArray();
             Assert.That(server.System<WGOceanSystem>().PlaceSites(stack.GroundMap, stack.Centre, surface.Radius));
             Assert.That(sea.Sites, Is.EquivalentTo(snapshot));
             Assert.That(entities.GetComponent<WGPlanetPoiComponent>(stack.GroundMap).Sites, Has.Count.EqualTo(1));
         });
         await pair.CleanReturnAsync();
+    }
+
+    private static void CheckIsletFlora(IEntityManager entities, EntityUid ground, WGOceanLayerComponent sea)
+    {
+        var decals = entities.System<Content.Server.Decals.DecalSystem>();
+        var biome = entities.GetComponent<BiomeComponent>(ground);
+        var biomes = entities.System<BiomeSystem>();
+        var maps = entities.System<SharedMapSystem>();
+        var grid = entities.GetComponent<MapGridComponent>(ground);
+        var turf = entities.System<TurfSystem>();
+        var islands = biome.Layers.OfType<BiomeTileLayer>().Where(b => b.SCMIsland != NerisIsland.None).ToArray();
+        Assert.That(islands.Select(b => b.SCMIsland), Is.EquivalentTo(new[]
+        {
+            NerisIsland.Cove, NerisIsland.Signal, NerisIsland.Lagoon, NerisIsland.Twins, NerisIsland.Keys,
+        }));
+        foreach (var island in islands)
+        {
+            var origin = island.WGIslandCentre.Floored();
+            Assert.That((island.WGIslandCentre - sea.LandingCentre).Length() + island.WGIslandRadius, Is.LessThan(256));
+            Assert.That(decals.GetDecalsIntersecting(ground, Box2.CenteredAround(origin, new Vector2(44)))
+                .Any(p => p.Decal.Id.StartsWith("SCMNeris")), Is.True, $"Bare {island.SCMIsland}");
+            if (island.SCMIsland is NerisIsland.Cove or NerisIsland.Twins)
+            {
+                Assert.That(maps.TryGetTile(grid, origin, out var tile), Is.True);
+                Assert.That(turf.GetContentTileDefinition(tile).ID, Is.EqualTo("WGSeaShallows"));
+            }
+        }
+
+        foreach (var offset in sea.IslandOffsets)
+        {
+            var centre = (sea.LandingCentre + offset).Floored();
+            var area = Box2.CenteredAround(centre, new Vector2(34));
+            var marks = decals.GetDecalsIntersecting(ground, area);
+            var flora = marks.Where(p => p.Decal.Id is "SCMNerisGrass" or "SCMNerisGrassDense"
+                or "SCMNerisBloom" or "SCMNerisThicket" or "SCMNerisShrub").ToArray();
+            Assert.That(flora, Is.Not.Empty, $"Missing vegetation at {offset}");
+            Assert.That(flora.Select(p => p.Decal.Coordinates), Is.Unique);
+            var meadow = false;
+            foreach (var (_, decal) in flora)
+            {
+                var cell = decal.Coordinates.Floored();
+                Assert.That(biomes.WgIsPinned((ground, biome), cell), Is.True);
+                Assert.That(maps.TryGetTile(grid, cell, out var tile), Is.True);
+                var soil = turf.GetContentTileDefinition(tile);
+                Assert.That(soil.WGLiquidDepth, Is.Zero);
+                meadow |= soil.ID == "WGFloorVerdaMeadowGrass";
+            }
+            Assert.That(meadow, Is.True, $"Missing meadow cover at {offset}");
+
+            var found = false;
+            foreach (var palm in maps.GetAnchoredEntities(ground, grid, new Box2Rotated(area, Angle.Zero)))
+            {
+                if (entities.GetComponent<MetaDataComponent>(palm).EntityPrototype?.ID is not
+                    ("ChompTreeDesertPlanetMpalmtree" or "ChompTreeDesertPlanetMpalmtreeb1"
+                    or "ChompTreeDesertPlanetPalmtree1" or "ChompTreeDesertPlanetSpalmtree"))
+                    continue;
+                found = true;
+                var p = entities.GetComponent<TransformComponent>(palm).LocalPosition.Floored() - centre;
+                Assert.That(biomes.WgIsPinned((ground, biome), centre + p), Is.True);
+                Assert.That(Math.Abs(p.X) <= 3 && Math.Abs(p.Y) <= 3, Is.False, $"Blocked site at {offset}");
+                if (offset.X < 0)
+                    Assert.That(Math.Abs(p.Y), Is.GreaterThan(2), "Path to the fishing spots");
+            }
+            Assert.That(found, Is.True, $"Missing palms at {offset}");
+        }
     }
     // SCM-end
 
@@ -181,7 +253,7 @@ public sealed class NerisGenerationTest
             Assert.That(entities.GetComponent<WGPlanetNetworkComponent>(network).GroundMap, Is.EqualTo(prebuilt));
             Assert.That(networks.PrebuiltGrounds(), Is.Empty);
 
-            // SCM-start: retry a missing shelter without issuing signals or replacing the other four grids.
+            // SCM-start: retry a missing shelter without issuing signals or replacing the other grids.
             var sea = entities.GetComponent<WGOceanLayerComponent>(prebuilt);
             var offsets = sea.IslandOffsets;
             sea.IslandOffsets = offsets.Where(offset => offset.X >= 0f).ToArray();
@@ -195,6 +267,8 @@ public sealed class NerisGenerationTest
 
         var loose = EntityUid.Invalid;
         var buoyant = EntityUid.Invalid;
+        var signalMast = EntityUid.Invalid; // SCM
+        var generator = EntityUid.Invalid; // SCM
         var pending = true;
         for (var i = 0; i < 80 && pending; i++)
         {
@@ -212,7 +286,7 @@ public sealed class NerisGenerationTest
             var ocean = entities.GetComponent<WGOceanLayerComponent>(stack.GroundMap);
             Assert.That(stack.LowerLayers.Single(), Is.EqualTo(ocean.Other));
             Assert.That(entities.HasComponent<WGSwimBelowComponent>(ocean.Other));
-            Assert.That(ocean.Sites.Keys, Is.EquivalentTo(new[] { "relay", "pontoon", "shelter", "habitat", "wreck" }));
+            Assert.That(ocean.Sites.Keys, Is.EquivalentTo(RequiredSites)); // SCM
             var relay = entities.GetComponent<WGPlanetPoiComponent>(stack.GroundMap).Sites.Single();
             Assert.That(entities.HasComponent<WGPoiSignalComponent>(relay.Signal));
             Assert.That(ocean.Sites["pontoon"], Is.EqualTo(firstPontoon)); // SCM
@@ -220,6 +294,16 @@ public sealed class NerisGenerationTest
             var ground = entities.GetComponent<MapGridComponent>(stack.GroundMap);
             var bed = entities.GetComponent<BiomeComponent>(ocean.Other);
             VerifyLanding(stack.GroundMap, ground, ocean); // SCM
+            CheckIsletFlora(entities, stack.GroundMap, ocean); // SCM
+            // SCM-start
+            foreach (var island in radar.RadarLayers.OfType<BiomeTileLayer>().Where(b => b.SCMIsland != NerisIsland.None))
+            {
+                var middle = island.WGIslandCentre.Floored();
+                for (var x = -20; x <= 20; x += 4)
+                for (var y = -20; y <= 20; y += 4)
+                    CheckColumn(middle + new Vector2i(x, y));
+            }
+            // SCM-end
             var transform = server.System<SharedTransformSystem>();
             foreach (var (site, hull) in ocean.Sites)
             {
@@ -279,6 +363,13 @@ public sealed class NerisGenerationTest
             {
                 if (xf.GridUid == ocean.Sites["relay"] && metadata.EntityPrototype?.ID == "WGMassTransceiverBroken")
                     mast = item;
+                if (xf.GridUid == ocean.Sites["signal"])
+                {
+                    if (metadata.EntityPrototype?.ID == "WGMassTransceiverBroken")
+                        signalMast = item;
+                    if (metadata.EntityPrototype?.ID == "PortableGeneratorJrPacman")
+                        generator = item;
+                }
                 if (xf.GridUid == firstPontoon && entities.HasComponent<PaperComponent>(item))
                     logs++;
                 if (xf.MapUid == stack.GroundMap && metadata.EntityPrototype?.ID == "FishingSpotWater")
@@ -294,8 +385,8 @@ public sealed class NerisGenerationTest
                 {
                     var offset = xf.LocalPosition - centre;
                     Assert.That(offset.Length(), Is.GreaterThan(ocean.LandingRadius));
-                    Assert.That(offset.X > 0 && Math.Abs(offset.Y) < 3, Is.False, "Path to the pier");
-                    Assert.That(offset.Y > 0 && Math.Abs(offset.X) < 3, Is.False, "Path to the relay");
+                    Assert.That(offset.X > 0 && offset.X <= ocean.LandingRadius + 20 && Math.Abs(offset.Y) < 3, Is.False, "Path to the pier");
+                    Assert.That(offset.Y > 0 && offset.Y <= ocean.LandingRadius + 10 && Math.Abs(offset.X) < 3, Is.False, "Path to the relay");
                     palms++;
                 }
             }
@@ -308,13 +399,14 @@ public sealed class NerisGenerationTest
             Assert.That(server.System<ConstructionSystem>().ChangeNode(mast, null, "working"));
             // SCM-end
 
-            void CheckColumn(Vector2i at, bool wet)
+            void CheckColumn(Vector2i at, bool? wet = null) // SCM
             {
                 Assert.That(maps.TryGetTile(ground, at, out var actual), Is.True);
                 Assert.That(biomes.TryGetBiomeTile(at, radar.RadarLayers, radar.RadarSeed, (Entity<MapGridComponent>?) null, out var chart), Is.True);
                 Assert.That(actual.TypeId, Is.EqualTo(chart!.Value.TypeId));
                 var tile = turf.GetContentTileDefinition(actual);
-                Assert.That(tile.WGLiquidDepth >= WGSwimming.MinimumDepth, Is.EqualTo(wet));
+                if (wet.HasValue) // SCM
+                    Assert.That(tile.WGLiquidDepth >= WGSwimming.MinimumDepth, Is.EqualTo(wet.Value));
                 Assert.That(biomes.TryGetBiomeTile(at, bed.Layers, bed.Seed, (Entity<MapGridComponent>?) null, out var bottom), Is.True);
                 Assert.That(turf.GetContentTileDefinition(bottom!.Value).WGBedDepth, Is.EqualTo(tile.WGLiquidDepth));
             }
@@ -382,7 +474,32 @@ public sealed class NerisGenerationTest
             Assert.That(markers.Select(site => site.Name), Is.EquivalentTo(new[]
             {
                 "wg-poi-comms-outpost", "wg-liquids-pontoon", "wg-liquids-shelter", "wg-liquids-beacon",
+                "wg-liquids-cove", "wg-liquids-signal",
             }));
+
+            Assert.That(signalMast.IsValid() && generator.IsValid());
+            Assert.That(server.System<ConstructionSystem>().ChangeNode(signalMast, null, "working"));
+            var solutions = server.System<SharedSolutionContainerSystem>();
+            Assert.That(solutions.TryGetSolution(generator, "tank", out var tank, out _));
+            Assert.That(solutions.TryAddReagent(tank!.Value, "WeldingFuel", FixedPoint2.New(20)));
+            server.System<GeneratorSystem>().SetFuelGeneratorOn(generator, true);
+        });
+        await server.WaitRunTicks(pair.SecondsToTicks(2));
+        await server.WaitAssertion(() =>
+        {
+            var ground = entities.GetComponent<WGPlanetNetworkComponent>(network).GroundMap;
+            var signal = entities.GetComponent<WGOceanLayerComponent>(ground).Sites["signal"];
+            Assert.That(entities.GetComponent<WGPlanetPoiComponent>(ground).Sites, Has.Count.EqualTo(6), "Broken cable");
+            entities.SpawnAttachedTo("CableApcExtension", new EntityCoordinates(signal, -2.5f, -1.5f));
+        });
+        await server.WaitRunTicks(pair.SecondsToTicks(5));
+        await server.WaitAssertion(() =>
+        {
+            var ground = entities.GetComponent<WGPlanetNetworkComponent>(network).GroundMap;
+            var record = entities.GetComponent<WGPlanetPoiComponent>(ground);
+            var wreck = entities.GetComponent<WGOceanLayerComponent>(ground).Sites["wreck"];
+            var marker = server.System<WGPlanetMapSystem>().Sites(record).Single(s => s.Name == "wg-liquids-wreck");
+            Assert.That(marker.Position, Is.EqualTo(server.System<SharedTransformSystem>().GetWorldPosition(wreck).Floored()));
             // SCM-end
         });
         await pair.CleanReturnAsync();

@@ -8,6 +8,7 @@ using System.Numerics;
 using Content.Shared.Maps;
 using Content.Shared.Parallax.Biomes;
 using Content.Shared.Parallax.Biomes.Layers;
+using Robust.Shared.Random; // SCM
 using Robust.Shared.Map;
 using Robust.Shared.Map.Components;
 using IslandCover = Content.Shared.Parallax.Biomes.Layers.BiomeTileLayer.IslandCover; // SCM
@@ -16,6 +17,40 @@ namespace Content.Server.Parallax;
 
 public sealed partial class BiomeSystem
 {
+    // SCM-start
+    public const int NerisIsletRadius = 10;
+    public const int NerisShoreReach = 23;
+
+    // Choose once per world, before the orbit and lower layer copy the terrain recipe.
+    // The five sectors keep even the outer reefs separated. The inner islands keep their old roles.
+    private void AddNerisIslands(BiomeComponent biome, Vector2 centre, Vector2[] fixedIslands, int radius)
+    {
+        NerisIsland[] shapes = [NerisIsland.Cove, NerisIsland.Signal, NerisIsland.Twins, NerisIsland.Keys, NerisIsland.Lagoon];
+        var start = _random.Next(360);
+        var limit = radius - 36;
+        for (var i = 0; i < shapes.Length; i++)
+        {
+            var bearing = start + i * 360 / shapes.Length + _random.Next(-12, 13);
+            var direction = Angle.FromDegrees(bearing).RotateVec(Vector2.UnitX);
+            var point = direction * _random.Next(134, limit);
+            if (fixedIslands.Any(other => Vector2.DistanceSquared(point, other) < 64 * 64))
+                point = direction * limit;
+
+            var offset = (Vector2i) point.Rounded();
+            var layer = new BiomeTileLayer
+            {
+                Tile = "WGBeachSand",
+                WGIslandCentre = centre.Floored() + offset,
+                WGIslandRadius = 32,
+                SCMIsland = shapes[i],
+            };
+            layer.Noise.SetSeed(WgTileSeed(biome.Seed, 0x4E4552, offset));
+            layer.Noise.SetFrequency(1f);
+            biome.Layers.Add(layer);
+        }
+    }
+    // SCM-end
+
     /// <summary>Load only the seabed chunk receiving a loose object, without pinning it.</summary>
     public void WgLoadSeabedTile(Entity<BiomeComponent, MapGridComponent> biome, Vector2i index)
     {
@@ -39,7 +74,7 @@ public sealed partial class BiomeSystem
     }
 
     /// <summary>Add island terrain to this map's recipe before radar takes its copy.</summary>
-    public void WgLandingIsland(EntityUid uid, Vector2 centre, float radius, bool below, Vector2[] islands)
+    public void WgLandingIsland(EntityUid uid, Vector2 centre, float radius, bool below, Vector2[] islands, int worldRadius) // SCM
     {
         if (radius <= 0 || !TryComp<BiomeComponent>(uid, out var biome))
             return;
@@ -51,25 +86,37 @@ public sealed partial class BiomeSystem
         Band(8f, below ? "WGIslandBase" : "WGBeachSand", !neris);
         if (neris)
         {
-            Cover(IslandCover.Beach, "WGBeachSand");
-            Cover(IslandCover.Grove, "FloorPlanetGrassVerdansk");
-            Cover(IslandCover.Meadow, "WGFloorVerdaMeadowGrass");
-            Cover(IslandCover.Grass, "FloorPlanetGrass");
+            Cover(IslandCover.Beach, "WGBeachSand", Vector2.Zero);
+            Grass(Vector2.Zero);
+            foreach (var offset in islands)
+                Grass(offset);
+            if (worldRadius > 170)
+                AddNerisIslands(biome, centre, islands, worldRadius);
         }
-        Band(3f, below ? "WGIslandBase" : "FloorGrass", !neris);
+        else
+            Band(3f, below ? "WGIslandBase" : "FloorGrass");
         Dirty(uid, biome);
 
-        void Cover(IslandCover cover, string tile)
+        void Grass(Vector2 offset)
         {
+            Cover(IslandCover.Grove, "FloorPlanetGrassVerdansk", offset);
+            Cover(IslandCover.Meadow, "WGFloorVerdaMeadowGrass", offset);
+            Cover(IslandCover.Grass, "FloorPlanetGrass", offset);
+        }
+
+        void Cover(IslandCover cover, string tile, Vector2 offset)
+        {
+            var islet = offset != Vector2.Zero;
             var layer = new BiomeTileLayer
             {
                 Tile = tile,
-                WGIslandCentre = centre,
-                WGIslandRadius = radius + 8f,
+                WGIslandCentre = centre + offset,
+                WGIslandRadius = (islet ? NerisIsletRadius : radius) + 8f,
                 SCMCover = cover,
+                SCMIslet = islet,
             };
-            layer.Noise.SetSeed(biome.Seed);
-            layer.Noise.SetFrequency(1f);
+            layer.Noise.SetSeed(islet ? WgTileSeed(biome.Seed, 0x4E4552, offset.Floored()) : biome.Seed);
+            layer.Noise.SetFrequency(islet ? 1.65f : 1f);
             biome.Layers.Add(layer);
         }
 
@@ -77,9 +124,9 @@ public sealed partial class BiomeSystem
         {
             if (main)
                 Add(centre, radius + extra, id);
-            // SCM-end
             foreach (var offset in islands)
-                Add(centre + offset, 10f + extra, id);
+                Add(centre + offset, NerisIsletRadius + extra, id);
+            // SCM-end
         }
 
         void Add(Vector2 at, float size, string id)

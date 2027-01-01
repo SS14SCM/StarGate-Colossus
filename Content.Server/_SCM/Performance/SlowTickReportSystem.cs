@@ -14,9 +14,9 @@ using Content.Shared.GameTicking;
 using Robust.Shared.Replays;
 using Robust.Shared.Threading;
 // SCM-end
+using Robust.Server.Configuration; // SCM
 using Robust.Server.Player;
 using Robust.Shared;
-using Robust.Shared.Configuration;
 using Robust.Shared.Physics;
 using Robust.Shared.Physics.Dynamics.Joints;
 using Robust.Shared.Physics.Systems;
@@ -33,7 +33,7 @@ namespace Content.Server._SCM.Performance;
 /// </summary>
 public sealed partial class SlowTickReportSystem : EntitySystem
 {
-    [Dependency] private IConfigurationManager _cfg = default!;
+    [Dependency] private IServerNetConfigurationManager _cfg = default!; // SCM
     [Dependency] private IGameTiming _timing = default!;
     [Dependency] private IPlayerManager _players = default!;
     [Dependency] private ProfManager _prof = default!;
@@ -52,9 +52,10 @@ public sealed partial class SlowTickReportSystem : EntitySystem
 
     private double _thresholdSeconds;
     private int _top;
-    private bool _profile;
-
     // SCM-start
+    private bool _profileRequested;
+    private bool CollectProfile => _profileRequested && _prof.IsEnabled;
+
     private bool _idleGcEnabled;
     private IdleGcWindow _idleGcWindow;
     private IdleGcStats _idleGcStats;
@@ -347,7 +348,9 @@ public sealed partial class SlowTickReportSystem : EntitySystem
                      $"Server GC {GCSettings.IsServerGC}, latency {GCSettings.LatencyMode}, concurrent {concurrent ?? "?"}, DATAS {adaptation ?? "?"}, GC memory budget {memory / (1024 * 1024)} MiB. " +
                      $"scm.idle_gc.enabled={_idleGcEnabled}, minimum slack {IdleGcWindow.MinimumSlack.TotalMilliseconds:F0} ms. " +
                      $"DB config {_cfg.GetCVar(CCVars.DatabaseEngine)}, sync {_cfg.GetCVar(CCVars.DatabaseSynchronous)}, replay recording {_replays.IsRecording}.\n" +
-                     $"Profiler {_prof.IsEnabled}, warning {_thresholdSeconds * 1000:F0} ms, summary {_summaryPeriod.TotalSeconds:F0} s. " +
+                     $"Profiler {_prof.IsEnabled}, prof.buffer_size={_cfg.GetCVar(CVars.ProfBufferSize)} (actual {_prof.Buffer.LogBuffer.Length}), " +
+                     $"scm.slow_tick.profile={_cfg.GetCVar(PerformanceCVars.SlowTickProfile)}, collecting={CollectProfile}, " +
+                     $"warning {_thresholdSeconds * 1000:F0} ms, summary {_summaryPeriod.TotalSeconds:F0} s. " +
                      $"PVS {_cfg.GetCVar(CVars.NetPVS)}, range {_cfg.GetCVar(CVars.NetMaxUpdateRange)}, priority {_cfg.GetCVar(CVars.NetPvsPriorityRange)}, detail {_cfg.GetCVar(CVars.NetPvsDetailRange)}, " +
                      $"compression {_cfg.GetCVar(CVars.NetPvsCompressLevel)}, late msg log {_cfg.GetCVar(CVars.NetLogLateMsg)}, " +
                      $"async {_cfg.GetCVar(CVars.NetPvsAsync)}, full states {_cfg.GetCVar<int>("net.pvs_full_states_per_tick")}/tick.\n" +
@@ -366,7 +369,7 @@ public sealed partial class SlowTickReportSystem : EntitySystem
 
         var status = ReadConfig();
         if (LastSummary == null)
-            return $"{status}\nИдёт сбор первой сводки за {_summaryPeriod.TotalSeconds:F0} с. Собрано тиков: {_summaryTicks}.";
+            return $"{status}\nИдёт сбор первой сводки за {_summaryPeriod.TotalSeconds:F0} с. Собрано тиков: {(_resumeSummary ? 0 : _summaryTicks)}.";
 
         return $"{status}\nПоследняя сводка завершена {(_timing.RealTime - _summaryEnd).TotalSeconds:F0} с назад.\n{LastSummary}";
     }
@@ -403,54 +406,73 @@ public sealed partial class SlowTickReportSystem : EntitySystem
         });
         // SCM-end
 
+        // SCM-start
         Subs.CVar(_cfg, PerformanceCVars.SlowTickThresholdMs, v =>
         {
-            // SCM-start
-            if ((_thresholdSeconds > 0) != (v > 0))
-            {
-                ClearHistory();
-                _pendingInput = TimeSpan.Zero;
-                _pendingPhases = default;
-                ResetSummary();
-            }
-            // SCM-end
-            _thresholdSeconds = v / 1000.0;
-            if (_thresholdSeconds <= 0)
-                _started = false; // SCM: a disabled interval must not be reported after re-enabling.
-            UpdateProfiler();
+            var wasEnabled = _thresholdSeconds > 0;
+            _thresholdSeconds = v > 0 ? v / 1000.0 : 0;
+            if (wasEnabled != (_thresholdSeconds > 0))
+                UpdateProfiler();
         }, true);
         Subs.CVar(_cfg, PerformanceCVars.SlowTickTop, v => _top = v, true);
         Subs.CVar(_cfg, PerformanceCVars.SlowTickSummaryMinutes, v =>
         {
             _summaryPeriod = TimeSpan.FromMinutes(Math.Max(0, v));
-            // SCM-start
-            // A completed tick can still be waiting for the next PreEngine. Do not mix
-            // its pause sample with a process GC counter reset in the middle of the tick.
+            // A completed tick can still be waiting for the next PreEngine.
             _started = false;
             _pendingInput = TimeSpan.Zero;
             _pendingPhases = default;
             LastSummary = null;
             ResetSummary();
-            // SCM-end
         }, true);
-        Subs.CVar(_cfg, PerformanceCVars.SlowTickProfile, v =>
+        Subs.CVar(_cfg, PerformanceCVars.SlowTickProfile, _ => UpdateProfiler());
+        Subs.CVar(_cfg, CVars.ProfEnabled, _ => OnProfilerChanged());
+        Subs.CVar(_cfg, CVars.ProfBufferSize, _ => OnProfilerChanged());
+    }
+
+    public override void Shutdown()
+    {
+        if (_profileRequested)
         {
-            _profile = v;
-            UpdateProfiler();
-        }, true);
+            _profileRequested = false;
+            _cfg.SetProfilerOverride(null);
+        }
+        base.Shutdown();
     }
 
     private void UpdateProfiler()
     {
-        if (!_profile || _thresholdSeconds <= 0)
-            return;
+        // Only acquire at a mode transition. A host edit takes precedence until the next session.
+        var requested = _thresholdSeconds > 0 && _cfg.GetCVar(PerformanceCVars.SlowTickProfile);
+        if (_profileRequested != requested)
+        {
+            // Ignore the synchronous profiler callbacks while switching both settings.
+            _profileRequested = false;
+            // Resizing an already running profiler would discard the host's log.
+            if (!requested || !_prof.IsEnabled)
+                _cfg.SetProfilerOverride(requested ? MinBufferSize : null);
+            _profileRequested = requested;
+        }
 
-        if (_cfg.GetCVar(CVars.ProfBufferSize) < MinBufferSize)
-            _cfg.SetCVar(CVars.ProfBufferSize, MinBufferSize);
-
-        if (!_prof.IsEnabled)
-            _cfg.SetCVar(CVars.ProfEnabled, true);
+        ResetMeasurement();
     }
+
+    private void OnProfilerChanged()
+    {
+        if (_profileRequested)
+            ResetMeasurement();
+    }
+
+    private void ResetMeasurement()
+    {
+        // Never combine offsets from different log buffers or finish a tick in a new mode.
+        ClearHistory();
+        _started = false;
+        _pendingInput = TimeSpan.Zero;
+        _pendingPhases = default;
+        _resumeSummary = true;
+    }
+    // SCM-end
 
     public void PreEngine()
     {
@@ -493,7 +515,7 @@ public sealed partial class SlowTickReportSystem : EntitySystem
                 _cost.Input = _tickInput.TotalMilliseconds;
                 _cost.Pause = _tickPause.TotalMilliseconds;
                 _cost.Jit = _tickJit.TotalMilliseconds;
-                _cost.Profiled = _prof.IsEnabled && _summaryPeriod > TimeSpan.Zero;
+                _cost.Profiled = CollectProfile && _summaryPeriod > TimeSpan.Zero;
             }
             if (_summaryPeriod > TimeSpan.Zero)
                 AddToSummary(busy, wallStart);
@@ -517,7 +539,7 @@ public sealed partial class SlowTickReportSystem : EntitySystem
         _started = true;
         _tickStart = _tickEnd = Stopwatch.GetTimestamp(); // SCM
         _frameStart = 0;
-        _logStart = _prof.Buffer.LogWriteOffset;
+        _logStart = CollectProfile ? _prof.Buffer.LogWriteOffset : 0; // SCM
         _pauseStart = GC.GetTotalPauseDuration();
         _gen0 = GC.CollectionCount(0);
         _gen1 = GC.CollectionCount(1);
@@ -549,7 +571,7 @@ public sealed partial class SlowTickReportSystem : EntitySystem
             return;
 
         _lastFrame = frame;
-        if (_prof.IsEnabled && _prof.GetStringIdx("Input") is { } input)
+        if (CollectProfile && _prof.GetStringIdx("Input") is { } input)
         {
             var buffer = _prof.Buffer;
             var start = Math.Max(0, buffer.LogWriteOffset - buffer.LogBuffer.LongLength);
@@ -669,7 +691,7 @@ public sealed partial class SlowTickReportSystem : EntitySystem
             // Freeze the sample before idle frames and the next frame's input.
             _frameStart = Stopwatch.GetTimestamp();
             FinishTickSample();
-            _logEnd = _prof.Buffer.LogWriteOffset;
+            _logEnd = CollectProfile ? _prof.Buffer.LogWriteOffset : null;
         }
 
         CaptureInput();
@@ -780,7 +802,7 @@ public sealed partial class SlowTickReportSystem : EntitySystem
         if (busy > _timing.TickPeriod)
             _summaryOverBudget++;
 
-        if (_prof.IsEnabled)
+        if (CollectProfile) // SCM
         {
             var buffer = _prof.Buffer;
             // SCM-start
@@ -864,7 +886,7 @@ public sealed partial class SlowTickReportSystem : EntitySystem
         _sb.Append($"\n  busy ms/tick: input {_summaryInputMs / ticks:F2}, engine {_summaryEngineMs / ticks:F2}, after {afterMs / ticks:F2}");
         if (_summaryOverflows > 0)
             _sb.Append($", incomplete profiles {_summaryOverflows}");
-        if (_summaryOverflows == 0 && _prof.GetStringIdx("Systems") is { } idSystems
+        if (CollectProfile && _summaryOverflows == 0 && _prof.GetStringIdx("Systems") is { } idSystems
             && _summaryTotals.TryGetValue(idSystems, out var systems) && systems.Count == ticks)
             _sb.Append($", engine outside Systems {(_summaryEngineMs - systems.Time * 1000) / ticks:F2}");
         AppendPhases(_summaryTotals, ticks);
@@ -1030,7 +1052,7 @@ public sealed partial class SlowTickReportSystem : EntitySystem
 
     private void AppendProfile()
     {
-        if (!_prof.IsEnabled) // SCM
+        if (!CollectProfile) // SCM
             return;
 
         var buffer = _prof.Buffer;

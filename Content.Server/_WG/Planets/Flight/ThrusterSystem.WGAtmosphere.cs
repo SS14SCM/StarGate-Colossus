@@ -66,14 +66,30 @@ public sealed partial class ThrusterSystem
         if (_timing.CurTime < _wgNextAtmosphereUpdate)
             return;
         _wgNextAtmosphereUpdate = _timing.CurTime + TimeSpan.FromSeconds(0.25);
+        // SCM-start
         WgUpdatePowerPulses();
-        var query = EntityQueryEnumerator<ThrusterComponent>();
-        while (query.MoveNext(out var uid, out var thruster))
+        // Keep refreshing enrolled engines even after they leave the atmosphere. Their rated
+        // thrust, power draw and restart conditions must be restored in space.
+        var query = EntityQueryEnumerator<WGAtmosphereThrusterComponent, ThrusterComponent>();
+        while (query.MoveNext(out var uid, out _, out var thruster))
         {
             if (thruster.Type == ThrusterType.Linear)
                 WgRefreshAtmosphereThruster(uid, thruster);
         }
     }
+
+    private WGAtmosphereThrusterComponent WgAtmosphereState(EntityUid uid, ThrusterComponent thruster)
+    {
+        if (TryComp<WGAtmosphereThrusterComponent>(uid, out var state))
+            return state;
+
+        state = AddComp<WGAtmosphereThrusterComponent>(uid);
+        state.RatedThrust = thruster.Thrust;
+        state.RatedLoad = thruster.OriginalLoad;
+        state.WasPowered = thruster.IsOn;
+        return state;
+    }
+    // SCM-end
 
     /// <summary>Applies or lifts the atmosphere thrust and power penalty on one linear thruster.</summary>
     public void WgRefreshAtmosphereThruster(EntityUid uid, ThrusterComponent thruster)
@@ -86,10 +102,7 @@ public sealed partial class ThrusterSystem
         {
             if (!inAtmosphere)
                 return;
-            state = AddComp<WGAtmosphereThrusterComponent>(uid);
-            state.RatedThrust = thruster.Thrust;
-            state.RatedLoad = thruster.OriginalLoad;
-            state.WasPowered = thruster.IsOn;
+            state = WgAtmosphereState(uid, thruster); // SCM
         }
         var penalized = inAtmosphere && !HasComp<WGLandingThrusterComponent>(uid);
         var thrust = state.RatedThrust * (penalized ? WgAtmosphereThrustMultiplier : 1f);

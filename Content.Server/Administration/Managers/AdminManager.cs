@@ -36,10 +36,11 @@ namespace Content.Server.Administration.Managers
         [Dependency] private ToolshedManager _toolshed = default!;
         [Dependency] private ILogManager _logManager = default!;
 
-        private readonly Dictionary<ICommonSession, AdminReg> _admins = new();
-        private readonly HashSet<NetUserId> _promotedPlayers = new();
-
         // SCM-start
+        private readonly Dictionary<ICommonSession, AdminReg> _admins = new(ReferenceEqualityComparer.Instance);
+        private readonly HashSet<ICommonSession> _promotedPlayers = new(ReferenceEqualityComparer.Instance);
+        private readonly Dictionary<ICommonSession, object> _pendingAdminLoads = new(ReferenceEqualityComparer.Instance);
+
         [Dependency] private IGameTiming _timing = default!;
         private readonly Dictionary<NetUserId, TimeSpan> _reAdminBlockedUntil = new();
 
@@ -53,11 +54,19 @@ namespace Content.Server.Administration.Managers
 
         public event Action<AdminPermsChangedEventArgs>? OnPermsChanged;
 
-        public IEnumerable<ICommonSession> ActiveAdmins => _admins
-            .Where(p => p.Value.Data.Active)
-            .Select(p => p.Key);
+        // SCM-start
+        public IEnumerable<ICommonSession> ActiveAdmins => _admins.Keys.Where(s => IsAdmin(s));
+        public IEnumerable<ICommonSession> AllAdmins => _admins.Keys.Where(s => IsAdmin(s, includeDeAdmin: true));
 
-        public IEnumerable<ICommonSession> AllAdmins => _admins.Select(p => p.Key);
+        private bool IsCurrentSession(ICommonSession session)
+        {
+            return session.Status == SessionStatus.InGame &&
+                   session.Channel is { IsConnected: true } channel &&
+                   channel.UserId == session.UserId &&
+                   _playerManager.TryGetSessionById(session.UserId, out var current) &&
+                   ReferenceEquals(current, session);
+        }
+        // SCM-end
 
         private readonly AdminCommandPermissions _commandPermissions = new();
         private readonly AdminCommandPermissions _toolshedCommandPermissions = new();
@@ -71,7 +80,12 @@ namespace Content.Server.Administration.Managers
 
         public AdminData? GetAdminData(ICommonSession session, bool includeDeAdmin = false)
         {
-            if (_admins.TryGetValue(session, out var reg) && (reg.Data.Active || includeDeAdmin))
+            // SCM-start
+            if (_admins.TryGetValue(session, out var reg) &&
+                (reg.Data.Active || includeDeAdmin) &&
+                !_pendingAdminLoads.ContainsKey(session) &&
+                IsCurrentSession(session))
+            // SCM-end
             {
                 return reg.Data;
             }
@@ -212,9 +226,12 @@ namespace Content.Server.Administration.Managers
             return TimeSpan.Zero; // SCM
         }
 
-        public async void ReloadAdmin(ICommonSession player)
+        // SCM-start
+        public void ReloadAdmin(ICommonSession player) => RefreshAdmin(player, login: false);
+
+        private void ApplyReload(ICommonSession player, (AdminData dat, int? rankId, bool specialLogin)? data)
         {
-            var data = await LoadAdminData(player);
+            // SCM-end
             var curAdmin = _admins.GetValueOrDefault(player);
 
             if (data == null && curAdmin == null)
@@ -280,6 +297,10 @@ namespace Content.Server.Administration.Managers
         public void Initialize()
         {
             _sawmill = _logManager.GetSawmill("admin");
+            // SCM-start
+            if (!string.IsNullOrEmpty(_cfg.GetCVar(CCVars.ConsoleLoginHostUser)))
+                _sawmill.Warning("Ignoring obsolete console.login_host_user. Assign administrative permissions by account ID.");
+            // SCM-end
 
             _netMgr.RegisterNetMessage<MsgUpdateAdminStatus>();
 
@@ -340,9 +361,13 @@ namespace Content.Server.Administration.Managers
 
         public void PromoteHost(ICommonSession player)
         {
-            _promotedPlayers.Add(player.UserId);
+            // SCM-start
+            if (!IsCurrentSession(player) || !CanPromoteHost(player))
+                return;
 
+            _promotedPlayers.Add(player);
             ReloadAdmin(player);
+            // SCM-end
         }
 
         void IPostInjectInit.PostInject()
@@ -358,14 +383,16 @@ namespace Content.Server.Administration.Managers
 
             var commands = new List<string>(_commandPermissions.AnyCommands);
 
-            if (_admins.TryGetValue(session, out var adminData))
+            // SCM-start
+            if (GetAdminData(session, includeDeAdmin: true) is { } adminData)
             {
-                msg.Admin = adminData.Data;
+                msg.Admin = adminData;
 
                 commands.AddRange(_commandPermissions.AdminCommands
-                    .Where(p => HasCommandPermission(adminData.Data, p.Key, p.Value)) // SCM
+                    .Where(p => HasCommandPermission(adminData, p.Key, p.Value))
                     .Select(p => p.Key));
             }
+            // SCM-end
 
             msg.AvailableCommands = commands.ToArray();
 
@@ -381,11 +408,15 @@ namespace Content.Server.Administration.Managers
             }
             else if (e.NewStatus == SessionStatus.InGame)
             {
-                LoginAdminMaybe(e.Session);
+                RefreshAdmin(e.Session, login: true); // SCM
             }
             else if (e.NewStatus == SessionStatus.Disconnected)
             {
-                if (_admins.Remove(e.Session, out var reg ) && _cfg.GetCVar(CCVars.AdminAnnounceLogout))
+                // SCM-start
+                _pendingAdminLoads.Remove(e.Session);
+                _promotedPlayers.Remove(e.Session);
+                // SCM-end
+                if (_admins.Remove(e.Session, out var reg) && _cfg.GetCVar(CCVars.AdminAnnounceLogout))
                 {
                     if (reg.Data.Stealth)
                     {
@@ -402,16 +433,11 @@ namespace Content.Server.Administration.Managers
             }
         }
 
-        private async void LoginAdminMaybe(ICommonSession session)
+        // SCM-start
+        private void ApplyLogin(ICommonSession session, (AdminData dat, int? rankId, bool specialLogin) data)
         {
-            var adminDat = await LoadAdminData(session);
-            if (adminDat == null)
-            {
-                // Not an admin.
-                return;
-            }
-
-            var (dat, rankId, specialLogin) = adminDat.Value;
+            var (dat, rankId, specialLogin) = data;
+            // SCM-end
             var reg = new AdminReg(session, dat)
             {
                 IsSpecialLogin = specialLogin,
@@ -447,28 +473,53 @@ namespace Content.Server.Administration.Managers
             UpdateAdminStatus(session);
         }
 
-        private async Task<(AdminData dat, int? rankId, bool specialLogin)?> LoadAdminData(ICommonSession session)
+        // SCM-start
+        private async void RefreshAdmin(ICommonSession session, bool login)
         {
-            var result = await LoadAdminDataCore(session);
+            if (!IsCurrentSession(session))
+                return;
 
-            // Make sure admin didn't disconnect while data was loading.
-            if (session.Status != SessionStatus.InGame)
-                return null;
+            // Only the latest request for this exact connection may publish permissions.
+            var channel = session.Channel;
+            var request = new object();
+            _pendingAdminLoads[session] = request;
+            (AdminData dat, int? rankId, bool specialLogin)? result;
+            try
+            {
+                result = await LoadAdminDataCore(session);
+            }
+            catch (Exception e)
+            {
+                _sawmill.Error($"Could not load admin permissions for {session.UserId}: {e}");
+                result = null;
+            }
 
-            // SCM-start
+            if (!_pendingAdminLoads.TryGetValue(session, out var current) || !ReferenceEquals(current, request))
+                return;
+
+            _pendingAdminLoads.Remove(session);
+            if (!ReferenceEquals(channel, session.Channel) || !IsCurrentSession(session))
+                return;
+
             if (result is { } admin && GetReAdminDelay(session.UserId, _timing.RealTime) > TimeSpan.Zero)
                 admin.dat.Active = false;
-            // SCM-end
 
-            return result;
+            if (login && result is { } initial && !_admins.ContainsKey(session))
+                ApplyLogin(session, initial);
+            else
+                ApplyReload(session, result);
         }
 
-        private async Task<(AdminData dat, int? rankId, bool specialLogin)?> LoadAdminDataCore(ICommonSession session)
+        private static bool CanPromoteHost(ICommonSession session)
         {
-            var promoteHost = IsLocal(session) && _cfg.GetCVar(CCVars.ConsoleLoginLocal)
-                              || _promotedPlayers.Contains(session.UserId)
-                              || session.Name == _cfg.GetCVar(CCVars.ConsoleLoginHostUser);
+            return session.AuthType == LoginType.LoggedIn || IsDevelopmentLocal(session);
+        }
 
+        internal async Task<(AdminData dat, int? rankId, bool specialLogin)?> LoadAdminDataCore(ICommonSession session)
+        {
+            var promoteHost = (_cfg.GetCVar(CCVars.ConsoleLoginLocal) && IsDevelopmentLocal(session))
+                              || _promotedPlayers.Contains(session);
+            // SCM-end
             if (promoteHost)
             {
                 var data = new AdminData
@@ -482,19 +533,15 @@ namespace Content.Server.Administration.Managers
             }
             else
             {
+                // SCM-start
+                if (session.AuthType != LoginType.LoggedIn)
+                    return null;
+                // SCM-end
+
                 var dbData = await _dbManager.GetAdminDataForAsync(session.UserId);
 
-                if (dbData == null)
-                {
-                    // Not an admin!
+                if (dbData == null || dbData.Suspended || dbData.UserId != session.UserId.UserId) // SCM
                     return null;
-                }
-
-                if (dbData.Suspended)
-                {
-                    // Suspended admins don't count.
-                    return null;
-                }
 
                 var flags = AdminFlags.None;
 
@@ -538,8 +585,12 @@ namespace Content.Server.Administration.Managers
             }
         }
 
-        private static bool IsLocal(ICommonSession player)
+        // SCM-start
+        private static bool IsDevelopmentLocal(ICommonSession player)
         {
+#if FULL_RELEASE && !DEBUG && !TOOLS
+            return false;
+#else
             var ep = player.Channel.RemoteEndPoint;
             var addr = ep.Address;
             if (addr.IsIPv4MappedToIPv6)
@@ -548,7 +599,9 @@ namespace Content.Server.Administration.Managers
             }
 
             return Equals(addr, System.Net.IPAddress.Loopback) || Equals(addr, System.Net.IPAddress.IPv6Loopback);
+#endif
         }
+        // SCM-end
 
         public bool TryGetCommandFlags(CommandSpec command, out AdminFlags[]? flags)
         {

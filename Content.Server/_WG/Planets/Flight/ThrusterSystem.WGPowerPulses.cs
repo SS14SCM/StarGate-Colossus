@@ -5,6 +5,7 @@ using Content.Server.Shuttles.Components;
 using Content.Server.Power.Pow3r;
 using Content.Shared._WG.Planets.Flight;
 using Content.Shared.Shuttles.Components;
+using Robust.Shared.Map.Components; // SCM
 
 namespace Content.Server.Shuttles.Systems;
 
@@ -16,49 +17,72 @@ public sealed partial class ThrusterSystem
     private bool WgCooling(EntityUid uid) =>
         TryComp<WGAtmosphereThrusterComponent>(uid, out var state) && state.Cooling;
 
+    // SCM-start
+    private readonly Dictionary<PowerState.Network, (float Requested, float Available)> _wgPowerForecast = new();
+    private readonly Dictionary<EntityUid, PowerState.Network> _wgPowerConsumers = new();
+
     /// <summary>Snapshot whole electrical networks before changing any loads, including docked engines.</summary>
     private void WgUpdatePowerPulses()
     {
-        var groups = new Dictionary<PowerState.Network, List<(EntityUid Uid, ThrusterComponent Engine, ApcPowerReceiverComponent Receiver)>>();
-        var query = EntityQueryEnumerator<ThrusterComponent, ApcPowerReceiverComponent>();
-        while (query.MoveNext(out var uid, out var engine, out var receiver))
+        var groups = _wgThrusterIndex.GetGroups();
+        while (groups.MoveNext())
+        {
+            var (parent, engines) = groups.Current;
+            // A container can move between grids without changing the thruster's direct parent.
+            if (!TryComp(parent, out TransformComponent? xform) || xform.GridUid is not { } grid || !WgInAtmosphere(grid))
+                continue;
+
+            var mapGrid = HasComp<MapComponent>(grid);
+            foreach (var uid in engines)
+            {
+                if (!TryComp<ThrusterComponent>(uid, out var engine) || engine.Type != ThrusterType.Linear || IsPaused(uid))
+                    continue;
+
+                if (!engine.Enabled || !Transform(uid).Anchored || WgRestingWreck(grid) ||
+                    !TryComp<ApcPowerReceiverComponent>(uid, out var receiver) || !receiver.NeedsPower ||
+                    receiver.PowerDisabled || receiver.Provider?.Net is not { } net)
+                {
+                    if (!mapGrid)
+                        WgAtmosphereState(uid, engine);
+                    continue;
+                }
+
+                var state = WgAtmosphereState(uid, engine);
+                var network = net.NetworkNode;
+                if (!_wgPowerForecast.TryGetValue(network, out var forecast))
+                {
+                    var valid = WgTryGetPowerStatistics(network, out var stats);
+                    forecast = (stats.Consumption, valid ? stats.SupplyCurrent + 1f : float.NegativeInfinity);
+                }
+
+                var converted = HasComp<WGLandingThrusterComponent>(uid);
+                forecast.Requested += state.RatedLoad * (converted ? 1f : WgAtmospherePowerMultiplier) - receiver.Load;
+                _wgPowerForecast[network] = forecast;
+                if (!converted)
+                    _wgPowerConsumers[uid] = network;
+            }
+        }
+
+        // Include previously overloaded engines that left the atmosphere or disconnected.
+        var query = EntityQueryEnumerator<WGAtmosphereThrusterComponent, ThrusterComponent, ApcPowerReceiverComponent>();
+        while (query.MoveNext(out var uid, out var state, out var engine, out _))
         {
             if (engine.Type != ThrusterType.Linear)
                 continue;
-            var xform = Transform(uid);
-            if (engine.Enabled && xform.Anchored && xform.GridUid is { } grid && WgInAtmosphere(grid) && !WgRestingWreck(grid)
-                && receiver.NeedsPower && !receiver.PowerDisabled && receiver.Provider?.Net is { } net)
+
+            if (_wgPowerConsumers.TryGetValue(uid, out var network))
             {
-                if (!groups.TryGetValue(net.NetworkNode, out var group))
-                    groups[net.NetworkNode] = group = new();
-                group.Add((uid, engine, receiver));
+                var forecast = _wgPowerForecast[network];
+                WgSetPowerPulse(state, forecast.Requested > forecast.Available);
             }
-            else if (TryComp<WGAtmosphereThrusterComponent>(uid, out var old))
-                WgSetPowerPulse(old, false);
+            else
+                WgSetPowerPulse(state, false);
         }
-        foreach (var (net, engines) in groups)
-        {
-            var validNetwork = WgTryGetPowerStatistics(net, out var stats);
-            var requested = stats.Consumption;
-            foreach (var (uid, engine, receiver) in engines)
-            {
-                var load = TryComp<WGAtmosphereThrusterComponent>(uid, out var state) ? state.RatedLoad : engine.OriginalLoad;
-                requested += load * (HasComp<WGLandingThrusterComponent>(uid) ? 1f : WgAtmospherePowerMultiplier) - receiver.Load;
-            }
-            var overloaded = !validNetwork || requested > stats.SupplyCurrent + 1f;
-            foreach (var (uid, engine, _) in engines)
-            {
-                if (!TryComp<WGAtmosphereThrusterComponent>(uid, out var state))
-                {
-                    state = AddComp<WGAtmosphereThrusterComponent>(uid);
-                    state.RatedThrust = engine.Thrust;
-                    state.RatedLoad = engine.OriginalLoad;
-                    state.WasPowered = engine.IsOn;
-                }
-                WgSetPowerPulse(state, overloaded && !HasComp<WGLandingThrusterComponent>(uid));
-            }
-        }
+
+        _wgPowerConsumers.Clear();
+        _wgPowerForecast.Clear();
     }
+    // SCM-end
 
     // Destroyed nodes linger until the next reconnect pass, so a missing network means no forecast.
     private bool WgTryGetPowerStatistics(PowerState.Network network, out NetworkPowerStatistics statistics)

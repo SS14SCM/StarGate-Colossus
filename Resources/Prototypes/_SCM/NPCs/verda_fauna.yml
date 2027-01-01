@@ -1,0 +1,54 @@
+# Don't let defaultHostile factions (including Monolithic) acquire wildlife on sight.
+# Retaliation is per attacker, never a faction-wide war.
+- type: npcFaction
+  id: SCMVerdaHerbivore
+  defaultHostileIncluded: false
+  friendly:
+  - SCMVerdaPredator
+
+- type: npcFaction
+  id: SCMVerdaPredator
+  defaultHostileIncluded: false
+  friendly:
+  - SCMVerdaHerbivore
+
+- type: htnCompound
+  id: SCMVerdaHerbivoreCompound
+  branches:
+  - tasks:
+    - !type:HTNPrimitiveTask
+      operator: !type:SCMVerdaThreatOperator
+        alertRange: 5
+        flee: true
+    - !type:HTNPrimitiveTask
+      operator: !type:MoveToOperator
+        rangeKey: MovementRangeClose
+  - tasks:
+    - !type:HTNCompoundTask
+      task: IdleCompound
+
+- type: htnCompound
+  id: SCMVerdaPredatorCompound
+  branches:
+  - tasks:
+    - !type:HTNPrimitiveTask
+      operator: !type:SCMVerdaThreatOperator
+        alertRange: 4
+    - !type:HTNCompoundTask
+      task: SCMBeforeMeleeAttackNoPickupCompound
+  - tasks:
+    - !type:HTNCompoundTask
+      task: IdleCompound
+
+# Bees and snakes only fight back once provoked.
+- type: htnCompound
+  id: SCMVerdaDefensiveCompound
+  branches:
+  - tasks:
+    - !type:HTNPrimitiveTask
+      operator: !type:SCMVerdaThreatOperator
+    - !type:HTNCompoundTask
+      task: SCMBeforeMeleeAttackNoPickupCompound
+  - tasks:
+    - !type:HTNCompoundTask
+      task: IdleCompound

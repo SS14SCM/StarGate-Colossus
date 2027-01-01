@@ -106,7 +106,7 @@ public sealed partial class ThrusterSystem
     private void WgUpdateCrashThrust()
     {
         var commands = EntityQueryEnumerator<WGCrashThrustComponent, ThrusterComponent>();
-        var forces = new Dictionary<EntityUid, Vector2>();
+        Dictionary<EntityUid, Vector2>? forces = null; // SCM
         HashSet<EntityUid>? consoles = null;
         while (commands.MoveNext(out var uid, out var command, out var engine))
         {
@@ -133,8 +133,13 @@ public sealed partial class ThrusterSystem
             if (!firing || !float.IsFinite(engine.Thrust))
                 continue;
             var force = _wgCrashTransform.GetWorldRotation(uid).ToWorldVec() * engine.Thrust;
+            forces ??= new(); // SCM
             forces[grid] = forces.GetValueOrDefault(grid) + force;
         }
+        // SCM-start
+        if (forces == null)
+            return;
+        // SCM-end
         foreach (var (grid, requested) in forces)
         {
             if (!_wgFlightLevels.WgHasSkidGround(grid) ||

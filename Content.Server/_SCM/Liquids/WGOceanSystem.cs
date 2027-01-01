@@ -6,6 +6,7 @@
 // SCM-start
 using System.Numerics;
 using Content.Server.Decals;
+using Content.Shared.Parallax.Biomes.Layers;
 using Content.Shared.Decals;
 using Content.Shared.Paper;
 // SCM-end
@@ -129,7 +130,10 @@ public sealed partial class WGOceanSystem : EntitySystem
     {
         if (ent.Comp.Submerged && ent.Comp.AutoTerrain != null)
             return;
-        _biome.WgLandingIsland(ent.Owner, ent.Comp.LandingCentre, ent.Comp.LandingRadius, ent.Comp.Submerged, ent.Comp.IslandOffsets);
+        // SCM-start
+        _biome.WgLandingIsland(ent.Owner, ent.Comp.LandingCentre, ent.Comp.LandingRadius, ent.Comp.Submerged,
+            ent.Comp.IslandOffsets, ent.Comp.AutoTerrain?.Radius ?? 0);
+        // SCM-end
     }
 
     /// <summary>Mirror brush strokes on existing terrain without loading a chunk or overwriting a custom floor.</summary>
@@ -199,7 +203,7 @@ public sealed partial class WGOceanSystem : EntitySystem
             !Loaded(pier + new Vector2i(8, 0), 8))
             return false;
 
-        GrowIslandFlora(ground, grid, centre, radius);
+        GrowIslandFlora(ground, grid, sea, centre, radius, shelter, beacon);
 
         // A three-wide catwalk over the original water, widening to a five-wide rescue platform.
         for (var x = 0; x < 16; x++)
@@ -278,33 +282,47 @@ public sealed partial class WGOceanSystem : EntitySystem
         _paper.SetContent((note, Comp<PaperComponent>(note)), Loc.GetString("wg-liquids-pier-note-content",
             ("pontoonBearing", Bearing(dock)), ("pontoonRange", (int) MathF.Round(dock.Length)),
             ("shelterBearing", Bearing(shelter)), ("shelterRange", (int) MathF.Round(shelter.Length))));
-
-        static int Bearing(Vector2 offset) =>
-            ((int) MathF.Round(MathF.Atan2(offset.X, offset.Y) * 180f / MathF.PI) + 360) % 360;
     }
 
-    private void GrowIslandFlora(EntityUid ground, MapGridComponent grid, Vector2i centre, int radius)
+    private static int Bearing(Vector2 offset) =>
+        ((int) MathF.Round(MathF.Atan2(offset.X, offset.Y) * 180f / MathF.PI) + 360) % 360;
+
+    private void GrowIslandFlora(EntityUid ground, MapGridComponent grid, WGOceanLayerComponent sea,
+        Vector2i centre, int radius, Vector2i shelter, Vector2i beacon)
     {
         var biome = Comp<BiomeComponent>(ground);
-        var extent = radius + 11;
-        var planted = new List<Vector2i>();
-        var palms = new List<Vector2i>();
+        var relay = _transform.GetWorldPosition(sea.Sites["relay"]).Floored() + new Vector2i(5, 2);
+        var planted = new HashSet<Vector2i>();
+        var reserved = new HashSet<Vector2i>();
         EnsureComp<DecalGridComponent>(ground);
-        for (var x = -extent; x <= extent; x++)
-        for (var y = -extent; y <= extent; y++)
+        foreach (var (offset, shape) in Candidates())
         {
-            // Keep the arrival point, east beach path, north path and relay yard bare.
-            var offset = new Vector2i(x, y);
-            if (offset.LengthSquared <= 36 || x >= 0 && Math.Abs(y) <= 5 || y >= 0 && Math.Abs(x) <= 5 ||
-                y >= radius - 4 && Math.Abs(x) <= 13)
+            var x = offset.X;
+            var y = offset.Y;
+            var at = centre + offset;
+            var yard = at - relay;
+            var hut = at - shelter;
+            var tower = at - beacon;
+            // Leave the south gates, the cabin porch and the beacon platform accessible.
+            if (offset.LengthSquared <= 36 || x >= 0 && x <= radius + 24 && Math.Abs(y) <= 5 ||
+                y >= 0 && y <= radius + 10 && Math.Abs(x) <= 5 ||
+                Math.Abs(yard.X) <= 10 && yard.Y is >= -9 and <= 8 ||
+                Math.Abs(hut.X) <= 4 && Math.Abs(hut.Y) <= 5 ||
+                Math.Abs(tower.X) <= 3 && Math.Abs(tower.Y) <= 3)
                 continue;
 
             var roll = unchecked((uint) BiomeSystem.WgTileSeed(biome.Seed, 0x4E4552, offset));
             var patch = MathF.Sin(.52f * x + .22f * y) + MathF.Sin(.46f * y - .18f * x) + MathF.Sin(.19f * x - .35f * y);
-            var tree = patch > 0 && roll % 100 < 24 && RoomForPalm(offset);
+            var chance = shape switch
+            {
+                NerisIsland.None => patch > 0 ? 24 : 0,
+                NerisIsland.Keys => 34,
+                _ => patch > -.5f ? 21 : 6,
+            };
+            var tree = roll % 100 < chance && !reserved.Contains(offset) && RoomForPalm(offset, yard, hut, tower);
             var grass = (roll >> 8) % 100;
-            var at = centre + offset;
-            if (!tree && grass >= (patch > .6f ? 22 : 2) || !_map.TryGetTile(grid, at, out var tile) || tile.IsEmpty)
+            var density = shape == NerisIsland.None ? (patch > .6f ? 22 : 2) : (patch > -.9f ? 27 : 8);
+            if (!tree && grass >= density || !_map.TryGetTile(grid, at, out var tile) || tile.IsEmpty)
                 continue;
 
             var soil = _turf.GetContentTileDefinition(tile).ID;
@@ -329,7 +347,12 @@ public sealed partial class WGOceanSystem : EntitySystem
                     Del(palm);
                     continue;
                 }
-                palms.Add(offset);
+                for (var dx = -2; dx <= 2; dx++)
+                for (var dy = -2; dy <= 2; dy++)
+                {
+                    if (dx * dx + dy * dy < 6)
+                        reserved.Add(offset + new Vector2i(dx, dy));
+                }
             }
             else
             {
@@ -350,9 +373,53 @@ public sealed partial class WGOceanSystem : EntitySystem
         // These decorations are laid once, outside the biome's per-chunk generation.
         _biome.WgPinTiles((ground, biome), planted);
 
-        bool RoomForPalm(Vector2i offset)
+        // The northern shore overlaps the main island. Visit each cell once, with one seed and spacing.
+        IEnumerable<(Vector2i Offset, NerisIsland Shape)> Candidates()
         {
-            if (offset.X >= 0 && offset.Y is >= -10 and <= 6)
+            var extent = radius + 11;
+            for (var x = -extent; x <= extent; x++)
+            for (var y = -extent; y <= extent; y++)
+                yield return (new Vector2i(x, y), NerisIsland.None);
+
+            const int reach = BiomeSystem.NerisIsletRadius + 11;
+            foreach (var island in sea.IslandOffsets)
+            {
+                var origin = (sea.LandingCentre + island).Floored() - centre;
+                for (var x = -reach; x <= reach; x++)
+                for (var y = -reach; y <= reach; y++)
+                {
+                    var point = origin + new Vector2i(x, y);
+                    if ((Math.Abs(point.X) > extent || Math.Abs(point.Y) > extent) && !planted.Contains(centre + point))
+                        yield return (point, NerisIsland.None);
+                }
+            }
+
+            const int shore = BiomeSystem.NerisShoreReach;
+            foreach (var island in OuterIslands(biome))
+            {
+                var origin = island.WGIslandCentre.Floored() - centre;
+                for (var x = -shore; x <= shore; x++)
+                for (var y = -shore; y <= shore; y++)
+                {
+                    // The fronds extend five tiles north of the trunk. Leave space behind each tent.
+                    if (island.SCMIsland == NerisIsland.Cove && x is >= -18 and <= 4 && y is >= -8 and <= 5 ||
+                        island.SCMIsland == NerisIsland.Signal && x is >= -7 and <= 7 && y is >= -7 and <= 5)
+                        continue;
+                    yield return (origin + new Vector2i(x, y), island.SCMIsland);
+                }
+            }
+        }
+
+        bool RoomForPalm(Vector2i offset, Vector2i yard, Vector2i hut, Vector2i tower)
+        {
+            // Account for the north-facing canopy and leave routes to the fishing spots and the sea.
+            if (offset.X >= 0 && offset.X <= radius + 24 && offset.Y is >= -10 and <= 6 ||
+                Math.Abs(yard.X) <= 13 && yard.Y is >= -14 and <= 9 ||
+                Math.Abs(hut.X) <= 7 && hut.Y is >= -10 and <= 6 ||
+                Math.Abs(hut.X) <= 21 && hut.Y is >= -6 and <= 2 ||
+                Math.Abs(hut.X) <= 4 && hut.Y is >= -21 and <= 0 ||
+                Math.Abs(tower.X) <= 6 && tower.Y is >= -8 and <= 4 ||
+                tower.X is >= -21 and <= 0 && tower.Y is >= -6 and <= 2)
                 return false;
 
             // Entire 160 px sprite, including its offset and the fractional part of the landing centre.
@@ -361,11 +428,6 @@ public sealed partial class WGOceanSystem : EntitySystem
             if (dx * dx + dy * dy <= radius * radius)
                 return false;
 
-            foreach (var other in palms)
-            {
-                if ((other - offset).LengthSquared < 6)
-                    return false;
-            }
             return true;
         }
     }
