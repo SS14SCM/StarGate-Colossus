@@ -99,7 +99,7 @@
     vendPrice: 10000
 
 - type: entity
-  parent: [ ClothingOuterHardsuitBase, BaseSuitSiren ]
+  parent: [ ClothingOuterHardsuitBase, BaseSuitSiren, MonoEnergyShieldClothing ]
   id: ClothingOuterHardsuitTraumaLeader
   name: armed trauma unit T-53 tacsuit
   description: Developed for extracting mission-critical patients under heavy fire, this is the standard gear of the Armed Trauma Unit's captain, with heavy plating and an integrated long-range mass scanner to match.
@@ -113,17 +113,45 @@
   - type: PressureProtection
     highPressureMultiplier: 0.05
     lowPressureMultiplier: 1000
+  - type: FireProtection # SCM add
+    reduction: 0.35
   - type: ExplosionResistance
     damageCoefficient: 0.6
+  - type: PersonalShield
+    visuals:
+      color: "#40E0D0"
+      scale: 2
+      fillLevel: 0.1
+      coreFade: 0.85
+    shield:
+      maxCharge: 150
+      regenRate: 7.5
+      spinupTime: 0.5
+      breakCooldown: 17
+      powerDraw: 1
+      blockModifier:
+        coefficients:
+          Piercing: 0.5
+          Heat: 1.5
+          Radiation: 2.5
+          Shock: 2.5
+  - type: Battery
+    maxCharge: 100
+    startingCharge: 100
+  - type: BatterySelfRecharger
+    autoRecharge: true
+    autoRechargeRate: 5
+  - type: UseDelay
+    delay: 10
   - type: Armor
     modifiers:
       coefficients:
-        Blunt: 0.6
-        Slash: 0.6
+        Blunt: 0.5
+        Slash: 0.55
         Piercing: 0.4
         Heat: 0.55
-        Radiation: 0.5
-        Caustic: 0.6
+        Radiation: 0.65
+        Caustic: 0.4
   - type: StaminaDamageResistance
     coefficient: 0.55
   - type: ClothingSpeedModifier
