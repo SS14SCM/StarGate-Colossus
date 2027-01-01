@@ -500,6 +500,90 @@ public sealed class LocalPlantSelectorTest : InteractionTest
     }
 
     [Test]
+    public async Task MountedSelectorUsesItsOwnReserveForPourAndRefill()
+    {
+        var analyzerNet = await SpawnTarget("PlantAnalyzer");
+        var analyzer = ToServer(analyzerNet);
+        var beakerNet = await PlaceInHands("Beaker");
+        var beaker = ToServer(beakerNet);
+        var solutions = Server.System<SharedSolutionContainerSystem>();
+        var reagents = new[] { "UnstableMutagen", "SCMAurelin", "SCMFangsap", "SCMBumanin" };
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(solutions.TryGetSolution(beaker, "beaker", out var handle, out _), Is.True);
+            foreach (var id in reagents)
+                Assert.That(solutions.TryAddReagent(handle!.Value, id, FixedPoint2.New(5)), Is.True);
+            SEntMan.GetComponent<SolutionTransferComponent>(beaker).TransferAmount = FixedPoint2.New(20);
+        });
+        await Interact();
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(solutions.TryGetSolution(beaker, "beaker", out _, out var contents), Is.True);
+            Assert.That(contents!.Volume, Is.EqualTo(FixedPoint2.New(20)), "A bare analyzer is not a reagent container.");
+        });
+        await Drop();
+        var selector = ToServer(await PlaceInHands(SelectorId));
+        await Interact();
+        await Pickup(beakerNet);
+        Target = analyzerNet;
+        await Interact();
+        await Server.WaitAssertion(() =>
+        {
+            var bank = SEntMan.GetComponent<LocalPlantSelectorComponent>(selector).Reserve;
+            foreach (var id in reagents)
+                Assert.That(bank.GetValueOrDefault(id), Is.EqualTo(new BigInteger(500)), id);
+            Assert.That(solutions.TryGetSolution(beaker, "beaker", out var handle, out var contents), Is.True);
+            Assert.That(contents!.Volume, Is.EqualTo(FixedPoint2.Zero));
+            Assert.That(solutions.TryAddReagent(handle!.Value, "UnstableMutagen", FixedPoint2.New(2)), Is.True);
+            Assert.That(solutions.TryAddReagent(handle.Value, "Water", FixedPoint2.New(1)), Is.True);
+        });
+        await Interact();
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(Reserve(selector), Is.EqualTo(new BigInteger(500)));
+            Assert.That(solutions.TryGetSolution(beaker, "beaker", out _, out var contents), Is.True);
+            Assert.That(contents!.Volume, Is.EqualTo(FixedPoint2.New(3)), "Refused mixed input stays in the source.");
+        });
+        await Drop();
+        await Pickup(analyzerNet);
+        var barrel = ToServer(await SpawnTarget("MetalBarrelGrey"));
+        await Server.WaitAssertion(() =>
+        {
+            Server.System<OpenableSystem>().SetOpen(barrel);
+            Assert.That(solutions.TryGetSolution(barrel, "tank", out var tank, out _), Is.True);
+            Assert.That(solutions.TryAddReagent(tank!.Value, "UnstableMutagen", FixedPoint2.New(1000)), Is.True);
+        });
+        await Interact();
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(solutions.TryGetSolution(barrel, "tank", out _, out var contents), Is.True);
+            Assert.That(contents!.Volume, Is.EqualTo(FixedPoint2.Zero));
+            Assert.That(Reserve(selector), Is.EqualTo(new BigInteger(100500)));
+        });
+        await Drop();
+        var empty = ToServer(await PlaceInHands("Beaker"));
+        await Server.WaitAssertion(() =>
+        {
+            var verbs = Server.System<SharedVerbSystem>();
+            var name = Loc.GetString("reagent-name-unstable-mutagen");
+            var withdraw = Loc.GetString("scm-local-selector-withdraw", ("reagent", name));
+            var action = verbs.GetLocalVerbs(analyzer, SPlayer, typeof(Verb)).Single(v => v.Text == withdraw).Act;
+            action!();
+            Assert.That(solutions.TryGetSolution(empty, "beaker", out var handle, out var contents), Is.True);
+            var paid = contents!.GetTotalPrototypeQuantity("UnstableMutagen");
+            Assert.That(paid, Is.EqualTo(contents.MaxVolume));
+            Assert.That(Reserve(selector), Is.EqualTo(new BigInteger(100500 - paid.Value)));
+            var slots = Server.System<ItemSlotsSystem>();
+            Assert.That(slots.TryEject(analyzer, PlantAnalyzerSelectorSocket.SlotId, SPlayer, out var ejected), Is.True);
+            Assert.That(ejected, Is.EqualTo(selector));
+            Assert.That(solutions.RemoveReagent(handle!.Value, "UnstableMutagen", paid), Is.True);
+            action();
+            Assert.That(contents.Volume, Is.EqualTo(FixedPoint2.Zero), "Stale host verbs cannot drain a detached module.");
+            Assert.That(Reserve(selector), Is.EqualTo(new BigInteger(100500 - paid.Value)));
+        });
+    }
+
+    [Test]
     public async Task UnsupportedMixedLiquidIsNotLostAndBarrelsAccumulateExactly()
     {
         var selectorNet = await SpawnTarget(SelectorId);

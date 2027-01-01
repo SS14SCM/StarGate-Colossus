@@ -177,6 +177,11 @@ public sealed partial class PlantHolderSystem : EntitySystem
             return;
         // SCM-end
         var (uid, component) = entity;
+        if (TryItemExperiment(uid, component, args)) // SCM
+        {
+            args.Handled = true;
+            return;
+        }
 
         if (TryComp(args.Used, out SeedComponent? seeds))
         {
@@ -968,9 +973,8 @@ public sealed partial class PlantHolderSystem : EntitySystem
             foreach (var entry in _solutionContainerSystem.RemoveEachReagent(component.SoilSolution.Value, amt))
             {
                 var reagentProto = _prototype.Index<ReagentPrototype>(entry.Reagent.Prototype);
-                var beforeNutrition = component.NutritionLevel; // SCM
                 reagentProto.ReactionPlant(uid, entry, solution);
-                ObserveMetabolizedReagent(uid, component, entry, beforeNutrition); // SCM
+                ObserveMetabolizedReagent(uid, component, entry); // SCM
             }
         }
 

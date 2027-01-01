@@ -16,7 +16,7 @@
       appliesToPlant: false
       effect: !type:Slipify
     - name: ChangeSpecies
-      baseOdds: 0.0001 # SCM
+      baseOdds: 0.00054 # SCM
       appliesToProduce: false
       effect: !type:PlantSpeciesChange
       persists: false

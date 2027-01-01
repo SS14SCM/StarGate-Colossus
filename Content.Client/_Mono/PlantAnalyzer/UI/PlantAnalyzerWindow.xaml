@@ -112,9 +112,11 @@ SPDX-License-Identifier: AGPL-3.0-or-later AND MIT
                         <botany:BotanyMetricControl Name="Temperature" />
                         <botany:BotanyMetricControl Name="Pressure" />
                         <botany:BotanyMetricControl Name="Light" />
-                        <botany:BotanyMetricControl Name="Toxins" />
-                        <botany:BotanyMetricControl Name="Water" />
-                        <botany:BotanyMetricControl Name="Nutrients" />
+                        <botany:BotanyMetricControl Name="ToxinsToleranceRow" />
+                        <botany:BotanyMetricControl Name="WaterConsumptionRow" />
+                        <botany:BotanyMetricControl Name="NutrientConsumptionRow" />
+                        <botany:BotanyMetricControl Name="WeedToleranceRow" />
+                        <botany:BotanyMetricControl Name="PestToleranceRow" />
                     </GridContainer>
                 </BoxContainer>
             </PanelContainer>

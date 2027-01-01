@@ -75,6 +75,79 @@ public sealed class PlantAnalyzerGeneBankTest : InteractionTest
         });
     }
 
+
+    [Test]
+    public async Task CoffeeAndOrdinaryEnvironmentGenesTransferWithoutCopyingSpeciesChemistry()
+    {
+        var donor = ToServer(await SpawnTarget("hydroponicsTray"));
+        await InteractUsing("CoffeeSeeds");
+        var holder = SEntMan.GetComponent<PlantHolderComponent>(donor);
+        var plants = SEntMan.System<PlantHolderSystem>();
+        await Server.WaitAssertion(() =>
+        {
+            plants.EnsureUniqueSeed(donor, holder);
+#pragma warning disable RA0002 // Controlled donor fixture; ordinary mutations and native coffee production.
+            var seed = holder.Seed!;
+            Assert.That(seed.Production, Is.EqualTo(1));
+            seed.Potency = 65;
+            seed.Yield = 9;
+            seed.IdealHeat = 280;
+            seed.HeatTolerance = 30;
+            seed.LowPressureTolerance = 40;
+            seed.HighPressureTolerance = 150;
+            seed.WaterConsumption = .125f;
+            seed.NutrientConsumption = .375f;
+            seed.PestTolerance = 12;
+            seed.WeedTolerance = 13;
+            seed.ToxinsTolerance = 14;
+#pragma warning restore RA0002
+        });
+        var analyzer = ToServer(await PlaceInHands("PlantAnalyzer"));
+        await Interact();
+        var values = new (PlantGene Gene, float Value)[]
+        {
+            (PlantGene.Production, 1), (PlantGene.Potency, 65), (PlantGene.Yield, 9),
+            (PlantGene.WaterConsumption, .125f), (PlantGene.NutrientConsumption, .375f),
+            (PlantGene.LowHeatTolerance, 250), (PlantGene.HighHeatTolerance, 310),
+            (PlantGene.LowPressureTolerance, 40), (PlantGene.HighPressureTolerance, 150),
+            (PlantGene.PestTolerance, 12), (PlantGene.WeedTolerance, 13), (PlantGene.ToxinsTolerance, 14),
+        };
+        foreach (var (gene, expected) in values)
+        {
+            var reading = await Read(analyzer);
+            Assert.That(reading.Genes[gene], Is.EqualTo(expected), gene.ToString());
+            await Send(analyzer, reading, gene, PlantGeneAction.Capture);
+            Assert.That((await Read(analyzer)).Bank, Does.Contain(new AnalyzerGeneSample(gene, expected, 1)), gene.ToString());
+        }
+
+        await Drop();
+        await Server.WaitAssertion(() => TargetCoords = SEntMan.GetNetCoordinates(Position(SPlayer).Offset(new Vector2(0, 1))));
+        var recipientNet = await SpawnTarget("hydroponicsTray");
+        var recipient = ToServer(recipientNet);
+        await InteractUsing("CornSeeds");
+        var other = SEntMan.GetComponent<PlantHolderComponent>(recipient);
+        var original = other.Seed!;
+        await Pickup(SEntMan.GetNetEntity(analyzer));
+        Target = recipientNet;
+        await Interact();
+        foreach (var (gene, value) in values)
+        {
+            var state = await Read(analyzer);
+            Assert.That(state.Genes[gene], Is.Not.EqualTo(value), $"Fixture must allow applying {gene}.");
+            await Send(analyzer, state, gene, PlantGeneAction.Apply, value);
+            Assert.That((await Read(analyzer)).Genes[gene], Is.EqualTo(value), gene.ToString());
+        }
+        Assert.That((await Read(analyzer)).Bank, Is.Empty);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(other.Seed!.SpeciesId, Is.EqualTo(original.SpeciesId));
+            Assert.That(other.Seed.Chemicals.Keys, Is.EquivalentTo(original.Chemicals.Keys));
+            Assert.That(original.Production, Is.Not.EqualTo(1));
+            Assert.That(other.Seed.IdealHeat - other.Seed.HeatTolerance, Is.EqualTo(250));
+            Assert.That(other.Seed.IdealHeat + other.Seed.HeatTolerance, Is.EqualTo(310));
+        });
+    }
+
     [Test]
     public async Task SeedExtractionConsumesPacketButKeepsReadOnlyBankAndBlocksReplay()
     {

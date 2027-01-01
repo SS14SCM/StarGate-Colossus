@@ -5,3 +5,5 @@ scm-local-selector-invalid = Это растение не подходит дл�
 scm-local-selector-withdraw = Вернуть { $reagent } в ёмкость
 scm-local-selector-return-liquid = Отлить остаток жидкости в ёмкость
 scm-local-selector-refused = Селектор принимает только чистые реагенты для селекции.
+scm-reclaimer-detach-selector = Сначала отсоедините селектор от анализатора.
+scm-reclaimer-empty-selector = Перед переработкой слейте реагенты из селектора.

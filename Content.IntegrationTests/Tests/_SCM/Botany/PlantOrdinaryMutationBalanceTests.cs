@@ -119,7 +119,7 @@ public sealed class PlantOrdinaryMutationBalanceTests
                 Assert.That(entry.BaseOdds, Is.EqualTo(.018f));
             var rates = new Dictionary<string, float>
             {
-                ["Slippery"] = .002f, ["ChangeSpecies"] = .0001f, ["Unviable"] = .00075f,
+                ["Slippery"] = .002f, ["ChangeSpecies"] = .00054f, ["Unviable"] = .00075f,
                 ["ChangeSeedless"] = .0005f, ["ChangeLigneous"] = .003f, ["ChangeTurnIntoKudzu"] = .001f,
                 ["ChangeConsumeGasses"] = .01f, ["ChangeExudeGasses"] = .005f,
                 ["AddWasteChemical"] = .01f, ["ChangeChemicalQuantity"] = .036f,

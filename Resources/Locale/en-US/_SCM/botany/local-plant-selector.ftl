@@ -5,3 +5,5 @@ scm-local-selector-invalid = This plant cannot be selected.
 scm-local-selector-withdraw = Withdraw { $reagent } into container
 scm-local-selector-return-liquid = Pour remaining liquid into container
 scm-local-selector-refused = The selector accepts only pure selection reagents.
+scm-reclaimer-detach-selector = Detach the selector before recycling the analyzer.
+scm-reclaimer-empty-selector = Empty the selector's reagent reserve before recycling it.

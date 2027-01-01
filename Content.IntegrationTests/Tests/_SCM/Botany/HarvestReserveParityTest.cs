@@ -21,9 +21,11 @@ public sealed class HarvestReserveParityTest
     private const string FixtureKillertomatoId = "killerTomato";
 
     // Exercise the real admission path without creating hundreds of expensive NPCs or physics bodies.
-    [TestCase(FixtureTomatoId, 201)]
-    [TestCase(FixtureKillertomatoId, 81)]
-    public async Task HarvestBatchDoesNotCapCultivatedProductsByGrid(string species, int size)
+    [TestCase(FixtureTomatoId, 201, 201)]
+    [TestCase(FixtureKillertomatoId, 6, 6)]
+    [TestCase(FixtureKillertomatoId, 12, 12)]
+    [TestCase(FixtureKillertomatoId, 196, 12)]
+    public async Task HarvestBatchLimitsOnlyKillerTomatoesPerCrop(string species, int size, int expected)
     {
         await using var pair = await PoolManager.GetServerClient(new PoolSettings { Destructive = true });
         var server = pair.Server;
@@ -36,10 +38,16 @@ public sealed class HarvestReserveParityTest
             var tray = e.SpawnAttachedTo("hydroponicsTray", map.GridCoords);
             var holder = e.GetComponent<PlantHolderComponent>(tray);
             holder.Seed = protos.Index<SeedPrototype>(species);
-            var plan = harvests.PrepareBatch(holder, holder.Seed!, size, new(0, null, 0, tray));
-            Assert.That(plan, Is.Not.Null);
-            Assert.That(plan!.Batch.Products.Count, Is.EqualTo(size));
-            Assert.That(plan.Admitted.Count, Is.EqualTo(size), "Every rolled product must be admitted, even above the former grid limits.");
+            for (var round = 0; round < 2; round++)
+            {
+                var plan = harvests.PrepareBatch(holder, holder.Seed!, size, new(round, null, 0, tray));
+                Assert.That(plan, Is.Not.Null);
+                Assert.That(plan!.Batch.Products.Count, Is.EqualTo(expected));
+                Assert.That(plan.Admitted.Count, Is.EqualTo(expected));
+                for (var i = 0; i < plan.Admitted.Count; i++)
+                    harvests.CommitProduct(holder, plan, i);
+                Assert.That(holder.PendingHarvestBatch, Is.Null);
+            }
         });
         await pair.CleanReturnAsync();
     }

@@ -23,6 +23,138 @@ public sealed class PlantAnalyzerGeneDrawerTextTests
 {
     [TestCase("ru-RU")]
     [TestCase("en-US")]
+    public async Task ClickingConditionCardsAndRangeBoundsOpensGeneBank(string language)
+    {
+        await using var pair = await PoolManager.GetServerClient(new PoolSettings { Connected = true, Dirty = true });
+        var client = pair.Client;
+        var ui = client.ResolveDependency<IUserInterfaceManager>();
+        var loc = client.ResolveDependency<ILocalizationManager>();
+        var previous = loc.DefaultCulture!;
+        var culture = CultureInfo.GetCultureInfo(language);
+        var map = await pair.CreateTestMap();
+        var target = NetEntity.Invalid;
+        await pair.Server.WaitAssertion(() => target = pair.Server.EntMan.GetNetEntity(
+            pair.Server.EntMan.SpawnAttachedTo("hydroponicsTray", map.GridCoords)));
+        var state = new PlantAnalyzerScannedSeedPlantInformation
+        {
+            IsTray = true, CanEdit = true, GeneRevision = 42, TargetEntity = target,
+            SeedName = "plant-analyzer-unknown-plant", ProductPrototype = "FoodCoffee",
+            Genes = new()
+            {
+                [PlantGene.Production] = 1, [PlantGene.WaterConsumption] = .12345678f,
+                [PlantGene.NutrientConsumption] = .5f, [PlantGene.LowHeatTolerance] = 280,
+                [PlantGene.HighHeatTolerance] = 310, [PlantGene.LowPressureTolerance] = 81,
+                [PlantGene.HighPressureTolerance] = 121, [PlantGene.WeedTolerance] = 10,
+                [PlantGene.PestTolerance] = 7, [PlantGene.ToxinsTolerance] = 4,
+            },
+        };
+        PlantAnalyzerWindow window = default!;
+        AnalyzerGeneDrawer drawer = default!;
+        var actions = new List<PlantGeneMessage>();
+        try
+        {
+            await client.WaitAssertion(() =>
+            {
+                loc.SetCulture(culture);
+                // SetCulture skips cultures with the same name, even if Windows
+                // provided a different NumberFormat for the initial culture.
+                loc.DefaultCulture = culture;
+                window = new PlantAnalyzerWindow();
+                window.OnGeneAction += actions.Add;
+                window.OpenCentered();
+                window.Populate(state);
+                drawer = ui.WindowRoot.Children.OfType<AnalyzerGeneDrawer>().Single();
+            });
+            await pair.RunTicksSync(5);
+            foreach (var gene in state.Genes.Keys.Where(g => g != PlantGene.Production))
+            {
+                Control row = default!;
+                await client.WaitAssertion(() =>
+                {
+                    var key = $"botany-gene-{gene.ToString().ToLowerInvariant()}";
+                    Assert.That(loc.GetString(key), Is.Not.EqualTo(key));
+                    var cardName = gene switch
+                    {
+                        PlantGene.LowHeatTolerance or PlantGene.HighHeatTolerance => "Temperature",
+                        PlantGene.LowPressureTolerance or PlantGene.HighPressureTolerance => "Pressure",
+                        _ => gene + "Row",
+                    };
+                    var card = Descendants(window).OfType<BotanyMetricControl>()
+                        .SingleOrDefault(c => c.Name == cardName)!;
+                    Assert.That(card, Is.Not.Null, $"{gene} should be presented in a native metric card.");
+                    Assert.That(card.PanelOverride, Is.TypeOf<StyleBoxFlat>());
+                    Assert.That(card.Height, Is.GreaterThanOrEqualTo(32), "A card has a title and a separate reading.");
+                    Assert.That(card.FindControl<Control>("Accent").VisibleInTree, Is.True);
+                    var title = card.FindControl<Control>("Title");
+                    row = gene switch
+                    {
+                        PlantGene.LowHeatTolerance or PlantGene.LowPressureTolerance => card.FindControl<Control>("LowerRow"),
+                        PlantGene.HighHeatTolerance or PlantGene.HighPressureTolerance => card.FindControl<Control>("UpperRow"),
+                        _ => card,
+                    };
+                    var reading = row == card ? card.FindControl<Control>("Value") : row;
+                    Assert.That(reading.GlobalPosition.Y, Is.GreaterThanOrEqualTo(title.GlobalPosition.Y + title.Height - .1f));
+                    Assert.That(reading.GlobalPosition.X + reading.Width, Is.LessThanOrEqualTo(card.GlobalPosition.X + card.Width + .1f));
+                    Assert.That(row, Is.Not.Null, $"{gene} must have its own selectable control.");
+                    Assert.That(row.VisibleInTree, Is.True);
+                    Assert.That(row.MouseFilter, Is.EqualTo(Control.MouseFilterMode.Stop));
+                });
+                await Click(() => row);
+                await client.WaitAssertion(() =>
+                {
+                    Assert.That(drawer.Expanded, Is.True, "Clicking a condition opens the gene bank directly.");
+                    Assert.That(drawer.FindControl<RichTextLabel>("Trait").ToolTip,
+                        Does.Contain(state.Genes[gene].ToString("G", culture)));
+                    Assert.That(drawer.FindControl<Button>("Capture").Disabled, Is.False);
+                });
+                await Click(() => drawer.FindControl<Button>("Capture"));
+            }
+            await client.WaitAssertion(() =>
+            {
+                Assert.That(Descendants(drawer).OfType<OptionButton>(), Is.Empty, "No duplicate gene picker.");
+                Assert.That(actions.Select(a => (a.Action, a.Gene)),
+                    Is.EqualTo(state.Genes.Keys.Where(g => g != PlantGene.Production)
+                        .Select(g => (PlantGeneAction.Capture, g))));
+            });
+        }
+        finally
+        {
+            await client.WaitAssertion(() =>
+            {
+                window?.Close();
+                loc.DefaultCulture = previous;
+            });
+        }
+        await pair.CleanReturnAsync();
+
+        static IEnumerable<Control> Descendants(Control root)
+        {
+            foreach (var child in root.Children)
+            {
+                yield return child;
+                foreach (var descendant in Descendants(child))
+                    yield return descendant;
+            }
+        }
+
+        async Task Click(Func<Control> find)
+        {
+            Control control = default!;
+            ScreenCoordinates coords = default;
+            await client.WaitAssertion(() =>
+            {
+                control = find();
+                coords = new ScreenCoordinates(control.GlobalPixelPosition + control.PixelSize / 2f, WindowId.Main);
+            });
+            foreach (var key in new[] { BoundKeyState.Down, BoundKeyState.Up })
+                await client.DoGuiEvent(control, new GUIBoundKeyEventArgs(EngineKeyFunctions.UIClick,
+                    key, coords, default, Vector2.Zero, Vector2.Zero));
+            await pair.RunTicksSync(5);
+        }
+    }
+
+    [TestCase("ru-RU")]
+    [TestCase("en-US")]
     public async Task GeneDrawerWrapsLongReadingsAndKeepsExactSample(string language)
     {
         await using var pair = await PoolManager.GetServerClient(new PoolSettings { Connected = true, Dirty = true });
@@ -59,6 +191,9 @@ public sealed class PlantAnalyzerGeneDrawerTextTests
             await client.WaitAssertion(() =>
             {
                 loc.SetCulture(culture);
+                // SetCulture skips cultures with the same name, even if Windows
+                // provided a different NumberFormat for the initial culture.
+                loc.DefaultCulture = culture;
                 window = new PlantAnalyzerWindow();
                 window.OnGeneAction += actions.Add;
                 window.OpenCentered();
@@ -166,7 +301,7 @@ public sealed class PlantAnalyzerGeneDrawerTextTests
             await client.WaitAssertion(() =>
             {
                 window?.Close();
-                loc.SetCulture(originalCulture);
+                loc.DefaultCulture = originalCulture;
             });
         }
         await pair.CleanReturnAsync();

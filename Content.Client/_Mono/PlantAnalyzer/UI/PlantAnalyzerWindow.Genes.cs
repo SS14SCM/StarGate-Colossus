@@ -15,7 +15,7 @@ public sealed partial class PlantAnalyzerWindow
 {
     public event Action<PlantGeneMessage>? OnGeneAction;
     private readonly AnalyzerGeneDrawer _drawer = new();
-    private readonly Dictionary<PlantGene, AnalyzerGeneRow> _traitRows = [];
+    private readonly Dictionary<PlantGene, Control> _traitRows = [];
     private PlantAnalyzerScannedSeedPlantInformation? _geneState;
     private PlantGene? _selectedTrait;
 
@@ -32,6 +32,15 @@ public sealed partial class PlantAnalyzerWindow
         Bind(PlantGene.Maturation, MaturationRow);
         Bind(PlantGene.Production, ProductionRow);
         Bind(PlantGene.Potency, PotencyRow);
+        Bind(PlantGene.WaterConsumption, WaterConsumptionRow);
+        Bind(PlantGene.NutrientConsumption, NutrientConsumptionRow);
+        Bind(PlantGene.LowHeatTolerance, Temperature.LowerGeneRow);
+        Bind(PlantGene.HighHeatTolerance, Temperature.UpperGeneRow);
+        Bind(PlantGene.LowPressureTolerance, Pressure.LowerGeneRow);
+        Bind(PlantGene.HighPressureTolerance, Pressure.UpperGeneRow);
+        Bind(PlantGene.WeedTolerance, WeedToleranceRow);
+        Bind(PlantGene.PestTolerance, PestToleranceRow);
+        Bind(PlantGene.ToxinsTolerance, ToxinsToleranceRow);
         _drawer.ActionRequested += message => OnGeneAction?.Invoke(message);
         _drawer.Toggled += () =>
         {
@@ -51,20 +60,28 @@ public sealed partial class PlantAnalyzerWindow
         };
         OnVisibilityChanged += _ => _drawer.Visible = VisibleInTree;
 
-        void Bind(PlantGene gene, AnalyzerGeneRow row)
+        void Bind(PlantGene gene, Control row)
         {
             _traitRows.Add(gene, row);
             row.OnKeyBindDown += args =>
             {
-                if (args.Function != EngineKeyFunctions.UIClick || !_drawer.Expanded ||
-                    _geneState is not { } state || !state.Genes.ContainsKey(gene))
+                if (args.Function != EngineKeyFunctions.UIClick ||
+                    _geneState?.Genes.ContainsKey(gene) != true)
                     return;
                 args.Handle();
-                _selectedTrait = gene;
-                _drawer.UpdateState(state, gene);
-                RefreshRows();
+                SelectGene(gene);
             };
         }
+    }
+
+    private void SelectGene(PlantGene gene)
+    {
+        if (_geneState is not { } state || !state.Genes.ContainsKey(gene))
+            return;
+        _selectedTrait = gene;
+        _drawer.OpenForGene();
+        _drawer.UpdateState(state, gene);
+        RefreshRows();
     }
 
     protected override void ExitedTree()
@@ -77,8 +94,18 @@ public sealed partial class PlantAnalyzerWindow
     {
         foreach (var (gene, row) in _traitRows)
         {
-            row.Highlighted = _drawer.Expanded && _selectedTrait == gene;
-            row.SetInteractive(_drawer.Expanded && _geneState?.Genes.ContainsKey(gene) == true);
+            var highlighted = _drawer.Expanded && _selectedTrait == gene;
+            var interactive = _geneState?.Genes.ContainsKey(gene) == true;
+            if (row is AnalyzerGeneRow trait)
+            {
+                trait.Highlighted = highlighted;
+                trait.SetInteractive(interactive);
+                if (interactive && gene is PlantGene.LowHeatTolerance or PlantGene.HighHeatTolerance
+                    or PlantGene.LowPressureTolerance or PlantGene.HighPressureTolerance)
+                    trait.ToolTip = Loc.GetString($"botany-gene-{gene.ToString().ToLowerInvariant()}");
+            }
+            else if (row is BotanyMetricControl card)
+                card.SetGeneInteractive(interactive, highlighted);
         }
     }
 
@@ -276,6 +303,8 @@ public sealed class AnalyzerGeneRow : BoxContainer
     {
         _interactive = interactive;
         MouseFilter = interactive ? MouseFilterMode.Stop : MouseFilterMode.Ignore;
+        DefaultCursorShape = interactive ? CursorShape.Hand : CursorShape.Arrow;
+        ToolTip = interactive ? Loc.GetString("botany-gene-open") : null;
         if (!interactive)
             _hovered = false;
     }

@@ -34,12 +34,14 @@ public sealed partial class PlantAnalyzerWindow : FancyWindow
 
         Health.AccentColor = BotanyUiHelpers.Health;
         Growth.AccentColor = BotanyUiHelpers.Growth;
+        Light.AccentColor = BotanyUiHelpers.Light;
         Temperature.AccentColor = BotanyUiHelpers.Temperature;
         Pressure.AccentColor = BotanyUiHelpers.Pressure;
-        Light.AccentColor = BotanyUiHelpers.Light;
-        Toxins.AccentColor = BotanyUiHelpers.Toxins;
-        Water.AccentColor = BotanyUiHelpers.Water;
-        Nutrients.AccentColor = BotanyUiHelpers.Nutrients;
+        ToxinsToleranceRow.AccentColor = BotanyUiHelpers.Toxins;
+        WaterConsumptionRow.AccentColor = BotanyUiHelpers.Water;
+        NutrientConsumptionRow.AccentColor = BotanyUiHelpers.Nutrients;
+        WeedToleranceRow.AccentColor = BotanyUiHelpers.Weeds;
+        PestToleranceRow.AccentColor = BotanyUiHelpers.Pests;
         SetDataVisibility(false); // SCM
         UseSCMMenuStyle(); // SCM: native Colossus frame and typography.
         SetSize = new Vector2(796, 610); // SCM: fixed instrument size, not user-resizable.
@@ -201,28 +203,24 @@ public sealed partial class PlantAnalyzerWindow : FancyWindow
 
     private void UpdateConditions(PlantAnalyzerScannedSeedPlantInformation msg)
     {
-        var kelvin = Loc.GetString("botany-ui-unit-kelvin");
-        Temperature.Update(Loc.GetString("botany-ui-temperature"),
-            Range(msg.IdealHeat - msg.HeatTolerance, msg.IdealHeat + msg.HeatTolerance, kelvin));
-        Pressure.Update(Loc.GetString("botany-ui-pressure"),
-            Range(msg.LowPressureTolerance, msg.HighPressureTolerance, Loc.GetString("botany-ui-unit-kpa")));
-        // SCM-start: this native holder never checks illumination; don't present prototype metadata as a requirement.
+        // Preserve the actual condition readings and original colored metric cards.
+        Temperature.UpdateRange(Loc.GetString("botany-ui-temperature"),
+            $"{MathF.Max(0f, msg.IdealHeat - msg.HeatTolerance):0.#}", $"{msg.IdealHeat + msg.HeatTolerance:0.#}",
+            Loc.GetString("botany-ui-unit-kelvin"));
+        Pressure.UpdateRange(Loc.GetString("botany-ui-pressure"),
+            $"{msg.LowPressureTolerance:0.#}", $"{msg.HighPressureTolerance:0.#}",
+            Loc.GetString("botany-ui-unit-kpa"));
         Light.Update(Loc.GetString("botany-ui-light"), Loc.GetString("botany-ui-condition-light-unused"));
-        // SCM-end
-        Toxins.Update(Loc.GetString("botany-ui-toxins"),
+        ToxinsToleranceRow.Update(Loc.GetString("botany-ui-toxins"),
             Loc.GetString("botany-ui-condition-maximum", ("maximum", $"{msg.ToxinsTolerance:0.#}"), ("unit", string.Empty)));
-        Water.Update(Loc.GetString("botany-ui-water"),
+        WaterConsumptionRow.Update(Loc.GetString("botany-ui-water"),
             Loc.GetString("botany-ui-condition-usage", ("amount", $"{msg.WaterConsumption:0.##}")));
-        Nutrients.Update(Loc.GetString("botany-ui-nutrients"),
+        NutrientConsumptionRow.Update(Loc.GetString("botany-ui-nutrients"),
             Loc.GetString("botany-ui-condition-usage", ("amount", $"{msg.NutrientConsumption:0.##}")));
-    }
+        WeedToleranceRow.Update(Loc.GetString("botany-gene-weedtolerance"), GeneValue(PlantGene.WeedTolerance));
+        PestToleranceRow.Update(Loc.GetString("botany-gene-pesttolerance"), GeneValue(PlantGene.PestTolerance));
 
-    private static string Range(float minimum, float maximum, string unit)
-    {
-        return Loc.GetString("botany-ui-condition-range",
-            ("minimum", $"{MathF.Max(0f, minimum):0.#}"),
-            ("maximum", $"{maximum:0.#}"),
-            ("unit", unit));
+        string GeneValue(PlantGene gene) => msg.Genes.TryGetValue(gene, out var value) ? $"{value:0.#}" : "-";
     }
 
     private void UpdateGases(PlantAnalyzerScannedSeedPlantInformation msg)

@@ -65,6 +65,7 @@ public sealed partial class SCMHarvestLimitSystem : EntitySystem
     [Dependency] private NpcFactionSystem _factions = default!;
     [Dependency] private SCMRareHarvestSystem _rare = default!;
 
+    private const int KillerTomatoHarvestMaximum = 12;
     private static readonly EntProtoId KillerTomato = "MobTomatoKiller";
 
     /// <summary>Roll only once; issue every remaining product in order. Never reroll a previously formed crop.</summary>
@@ -76,6 +77,10 @@ public sealed partial class SCMHarvestLimitSystem : EntitySystem
         {
             if (requested <= 0 || requested > 10_000 || seed.ProductPrototypes.Count == 0)
                 return null;
+            // Bound only newly rolled killer-tomato crops, after yield and ripeness bonuses.
+            if (seed.SpeciesId == "killerTomato")
+                requested = Math.Min(requested, KillerTomatoHarvestMaximum);
+
             batch = new()
             {
                 Snapshot = seed.Immutable ? seed : seed.Clone(),
