@@ -36,19 +36,6 @@
   materials:
     Biomass: 15
 
-# More expensive sterile synthesis cartridge for research ships without a
-# biogenerator. Same starter line, no free gel and no materials returned.
-- type: latheRecipe
-  id: SCMThermoaloeStarterCultureRecipe
-  parent: NFBaseToolsRecipe
-  result: SCMThermoaloeSeeds
-  completetime: 8
-  materials:
-    Glass: 250
-    Plastic: 250
-    Gold: 100
-    Steel: 100
-
 - type: latheRecipePack
   id: SCMBioThermalCultivationRecipes
   recipes:
@@ -63,7 +50,6 @@
   cost: 8500
   recipeUnlocks:
   - SCMThermoaloeSeedRecipe
-  - SCMThermoaloeStarterCultureRecipe
   technologyPrerequisites:
   - Hydroponics
   position: 3, 10
