@@ -20,6 +20,7 @@ namespace Content.IntegrationTests.Tests._SCM.Botany;
 public sealed class WasteMutationTest
 {
     private const string Tomato = "tomato";
+    private const string Eggfruit = "eggy";
     private const string Deus = "ambrosiaDeus";
     private const string Garlic = "garlic";
     private static readonly ProtoId<WeightedRandomFillSolutionPrototype> WastePool = "RandomPickBotanyReagent";
@@ -270,10 +271,16 @@ public sealed class WasteMutationTest
 #pragma warning disable RA0002 // Arrange real distinct genotype snapshots and inspect their hereditary provenance.
         await server.WaitAssertion(() =>
         {
-            var tomato = protos.Index<SeedPrototype>(Tomato);
             var garlic = protos.Index<SeedPrototype>(Garlic);
-            var acquired = tomato.Clone();
+            var eggy = protos.Index<SeedPrototype>(Eggfruit);
+            var acquired = eggy.Clone();
             acquired.Chemicals["Allicin"] = PlantChemistryMutationRules.CreateWaste(3, 50);
+            // Exercise a recipient-native entry on the only species accepting pollen chemistry.
+            var acquiredEggDonor = eggy.Clone();
+            var acquiredEgg = Chemistry(eggy)["Egg"];
+            acquiredEgg.Inherent = false;
+            acquiredEgg.Max += 3;
+            acquiredEggDonor.Chemicals["Egg"] = acquiredEgg;
             var zeroNative = garlic.Clone();
             var zero = Chemistry(zeroNative)["Allicin"];
             zero.MutationBaselineSet = true;
@@ -287,6 +294,7 @@ public sealed class WasteMutationTest
             random.SetSeed(998311);
             var acquiredFlips = 0;
             var nativeFlips = 0;
+            var nativeDoseTransfers = 0;
             var zeroExisting = 0;
             var zeroNew = 0;
             var received = 0;
@@ -297,15 +305,17 @@ public sealed class WasteMutationTest
                 var onAcquired = mutation.Cross(garlic, acquired);
                 if (Chemistry(onAcquired)["Allicin"].Inherent)
                     acquiredFlips++;
-                var onNative = mutation.Cross(acquired, garlic);
-                if (!Chemistry(onNative)["Allicin"].Inherent)
+                var nativeEgg = Chemistry(mutation.Cross(acquiredEggDonor, eggy))["Egg"];
+                if (!nativeEgg.Inherent)
                     nativeFlips++;
+                if (nativeEgg.Max == acquiredEgg.Max)
+                    nativeDoseTransfers++;
 
                 lastAcquired = mutation.Cross(zeroNative, acquired);
                 var existing = Chemistry(lastAcquired)["Allicin"];
                 if (existing.Inherent || existing.Min < 1 || existing.Max < 1)
                     zeroExisting++;
-                var newRecipient = mutation.Cross(zeroNative, tomato);
+                var newRecipient = mutation.Cross(zeroNative, eggy);
                 if (Chemistry(newRecipient).TryGetValue("Allicin", out var added))
                 {
                     received++;
@@ -355,6 +365,7 @@ public sealed class WasteMutationTest
             {
                 Assert.That(acquiredFlips, Is.Zero);
                 Assert.That(nativeFlips, Is.Zero);
+                Assert.That(nativeDoseTransfers, Is.InRange(20, 108));
                 Assert.That(zeroExisting, Is.Zero);
                 Assert.That(received, Is.InRange(20, 108), "Preserve the ordinary 50% chance of receiving a reagent.");
                 Assert.That(zeroNew, Is.Zero);

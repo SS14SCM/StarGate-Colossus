@@ -53,6 +53,7 @@ public sealed class LocalPlantSelectorTest : InteractionTest
 {
     private const string SelectorId = "SCMLocalPlantSelector";
     private const string Tomato = "tomato";
+    private const string Eggfruit = "eggy";
     private const string Bees = "bees";
     private const string BlueTomato = "blueTomato";
     private static readonly ProtoId<TechnologyPrototype> SelectorTechnology = "AdvancedHydroponics";
@@ -315,6 +316,10 @@ public sealed class LocalPlantSelectorTest : InteractionTest
             var plain = ProtoMan.Index<SeedPrototype>(Tomato);
             Assert.That(mutations.Cross(seed, plain).SynthesisLocked, Is.False);
             Assert.That(mutations.Cross(plain, seed).SynthesisLocked, Is.True);
+            var eggy = ProtoMan.Index<SeedPrototype>(Eggfruit);
+            var eggFromLocked = mutations.Cross(seed, eggy);
+            Assert.That(eggFromLocked.Chemicals, Is.EquivalentTo(eggy.Chemicals));
+            Assert.That(eggFromLocked.SynthesisLocked, Is.False);
             Assert.That(SEntMan.GetComponent<LocalPlantSelectorComponent>(selector).Reserve.Values.All(x => x == 0), Is.True);
             var fruit = botany.GenerateProduct(seed, Position(tray), 1).First();
             Assert.That(botany.TryGetSeed(SEntMan.GetComponent<ProduceComponent>(fruit), out var actual), Is.True);

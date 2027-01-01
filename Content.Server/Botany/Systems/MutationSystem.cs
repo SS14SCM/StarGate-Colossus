@@ -87,7 +87,9 @@ public sealed partial class MutationSystem : EntitySystem
         SeedData result = b.Clone();
 
         // SCM-start
-        if (!a.SynthesisLocked && !b.SynthesisLocked)
+        // Swabs collect the whole donor genotype. Only eggfruit can accept pollen chemistry.
+        // Leave the recipient's chemical quantities intact when crossing other species.
+        if (b.SpeciesId == "eggy" && !a.SynthesisLocked && !b.SynthesisLocked)
             CrossChemicals(ref result.Chemicals, _variants.FilterPollen(result, a.Chemicals));
         // SCM-end
 
@@ -145,16 +147,13 @@ public sealed partial class MutationSystem : EntitySystem
         // Go through chemicals from the pollen in swab
         foreach (var otherChem in other)
         {
-            if (otherChem.Value.SpeciesOnly) // SCM
-                continue; // SCM: a pollen sample cannot carry or change this reagent.
-
             // if both have same chemical, randomly pick potency ratio from the two.
             // SCM-start
             if (val.TryGetValue(otherChem.Key, out var value))
             {
                 if (value.SpeciesOnly)
                     continue;
-                var inherited = Random(0.5f) ? otherChem.Value : value;
+                var inherited = Random(0.5f) ? otherChem.Value.Copy() : value;
                 // The amount may come from the pollen, but native/acquired status belongs to the recipient.
                 inherited.Inherent = value.Inherent;
                 val[otherChem.Key] = waste.Contains(otherChem.Key)
@@ -166,7 +165,7 @@ public sealed partial class MutationSystem : EntitySystem
             {
                 if (Random(0.5f))
                 {
-                    var fixedChem = otherChem.Value;
+                    var fixedChem = otherChem.Value.Copy(); // SCM: keep species protection and copy its recipe.
                     fixedChem.Inherent = false;
                     // SCM-start
                     if (waste.Contains(otherChem.Key))
