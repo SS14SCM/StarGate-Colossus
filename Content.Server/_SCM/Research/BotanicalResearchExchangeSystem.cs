@@ -17,6 +17,7 @@ using Content.Shared.Examine;
 using Content.Shared.Hands.EntitySystems;
 using Content.Shared.Interaction;
 using Content.Shared.Popups;
+using Content.Shared.Power;
 using Content.Shared.Research.Components;
 using Content.Shared.Research.Prototypes;
 using Content.Shared.Verbs;
@@ -72,6 +73,8 @@ public sealed partial class BotanicalResearchExchangeSystem : EntitySystem
         SubscribeLocalEvent<ProduceComponent, StackMergeAttemptEvent>(OnMerge);
         SubscribeLocalEvent<ResearchServerComponent, InteractUsingEvent>(OnSampleInteract);
         SubscribeLocalEvent<ResearchServerComponent, ExaminedEvent>(OnExamine);
+        SubscribeLocalEvent<ResearchServerComponent, PowerChangedEvent>(OnPowerChanged);
+        SubscribeLocalEvent<PrototypesReloadedEventArgs>(OnPrototypesReloaded);
         SubscribeLocalEvent<ResearchConsoleComponent, GetVerbsEvent<InteractionVerb>>(OnFundingVerbs);
     }
 
@@ -212,7 +215,57 @@ public sealed partial class BotanicalResearchExchangeSystem : EntitySystem
             QueueDel(sample);
 
         submitted.Add(species);
+        _research.QueueResearchPriceUpdate(server);
         return BotanicalSubmissionResult.Accepted;
+    }
+
+    /// <summary>
+    /// Discounts are quoted by the actual server, even when prerequisites still need researching.
+    /// This same quote is used for direct and dependency-plan purchases.
+    /// </summary>
+    internal Dictionary<string, int> GetDiscountedCosts(EntityUid server)
+    {
+        var discounts = new Dictionary<string, int>();
+        if (!TryComp<SCMBotanicalResearchArchiveComponent>(server, out _) ||
+            !TryGetServer(server, out var database, out _))
+            return discounts;
+
+        foreach (var project in _prototypes.EnumeratePrototypes<BotanicalResearchProjectPrototype>())
+        {
+            if (!TryGetTechnology(project, out var tech) || !database.SupportedDisciplines.Any(discipline => discipline == tech.Discipline) ||
+                AlreadyKnown(server, database, project) || Count(server, project) < project.SamplesRequired)
+                continue;
+
+            discounts[tech.ID] = Math.Min(project.ReducedCost, discounts.GetValueOrDefault(tech.ID, tech.Cost));
+        }
+        return discounts;
+    }
+
+    /// <summary>Seal the purchased project before granting its technology or triggering unlock events.</summary>
+    internal void SealDiscounts(EntityUid server, List<TechnologyPrototype> plan, IReadOnlyDictionary<string, int> discounts)
+    {
+        if (discounts.Count == 0 || !TryComp<SCMBotanicalResearchArchiveComponent>(server, out var archive))
+            return;
+
+        foreach (var project in _prototypes.EnumeratePrototypes<BotanicalResearchProjectPrototype>())
+        {
+            if (discounts.TryGetValue(project.Technology.Id, out var cost) && cost == project.ReducedCost &&
+                Count(server, project) >= project.SamplesRequired && plan.Any(tech => tech.ID == project.Technology.Id))
+                archive.CompletedProjects.Add(project.ID);
+        }
+    }
+
+    private void OnPowerChanged(Entity<ResearchServerComponent> server, ref PowerChangedEvent args)
+        => _research.QueueResearchPriceUpdate(server.Owner);
+
+    private void OnPrototypesReloaded(PrototypesReloadedEventArgs args)
+    {
+        if (!args.WasModified<BotanicalResearchProjectPrototype>() && !args.WasModified<TechnologyPrototype>())
+            return;
+
+        var servers = EntityQueryEnumerator<ResearchServerComponent>();
+        while (servers.MoveNext(out var uid, out _))
+            _research.QueueResearchPriceUpdate(uid);
     }
 
     private void OnExamine(Entity<ResearchServerComponent> server, ref ExaminedEvent args)
@@ -308,16 +361,8 @@ public sealed partial class BotanicalResearchExchangeSystem : EntitySystem
         if (!TryGetServer(server, out var database, out var points) ||
             !TryGetTechnology(project, out var tech) || AlreadyKnown(server, database, project) ||
             Count(server, project) < project.SamplesRequired || !_research.IsTechnologyAvailable(database, tech) ||
-            points.Points < project.ReducedCost ||
-            !TryComp<SCMBotanicalResearchArchiveComponent>(server, out var archive))
+            !_research.TryPurchaseResearch(server, points, database, [tech], project.ReducedCost, out _))
             return false;
-
-        // Seal and debit BEFORE unlocking. No RP is ever created; a mirrored
-        // technology database and a completed server cannot fund the same tech twice.
-        archive.CompletedProjects.Add(project.ID);
-        _research.ModifyServerPoints(server, -project.ReducedCost, points);
-        _research.AddTechnology(server, tech, database);
-        _research.UpdateTechnologyCards(server, database);
         _log.Add(LogType.Action, LogImpact.Medium,
             $"{ToPrettyString(user):player} funded {project.ID} ({tech.ID}) with botanical evidence and {project.ReducedCost} points at {ToPrettyString(server)}.");
         return true;

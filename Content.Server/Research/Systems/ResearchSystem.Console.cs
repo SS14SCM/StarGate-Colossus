@@ -1,6 +1,7 @@
 using Content.Server.Power.EntitySystems;
 using Content.Server.Research.Components;
 using Content.Shared.UserInterface;
+using Content.Shared._SCM.Research;
 using Content.Shared.Access.Components;
 using Content.Shared.Emag.Systems;
 using Content.Shared.Research.Components;
@@ -43,8 +44,12 @@ public sealed partial class ResearchSystem
             return;
         }
 
-        if (!UnlockTechnology(uid, args.Id, act))
+        if (!TryGetClientServer(uid, out var server, out _) || GetNetEntity(server.Value) != args.Server ||
+            !UnlockTechnology(uid, args.Id, act, quotedCost: args.QuotedCost))
+        {
+            QueueConsoleUpdate(uid);
             return;
+        }
 
         SyncClientWithServer(uid); // SCM: synchronization queues a refresh.
     }
@@ -67,11 +72,19 @@ public sealed partial class ResearchSystem
         var allTechs = PrototypeManager.EnumeratePrototypes<TechnologyPrototype>(); // Mono
         Dictionary<string, ResearchAvailability> techList;
         var points = 0;
+        NetEntity? boundServer = null;
+        Dictionary<string, int> discounts = new();
+        List<string> unlocked = new();
+        List<string> supported = new();
 
         if (TryGetClientServer(uid, out var serverUid, out var server, clientComponent) &&
             TryComp<TechnologyDatabaseComponent>(serverUid, out var db))
         {
-            var unlockedTechs = db.UnlockedTechnologies.Select(t => t.Id).ToHashSet();
+            boundServer = GetNetEntity(serverUid.Value);
+            discounts = _botanicalResearch.GetDiscountedCosts(serverUid.Value);
+            unlocked = db.UnlockedTechnologies.Select(t => t.Id).ToList();
+            supported = db.SupportedDisciplines.Select(d => d.Id).ToList();
+            var unlockedTechs = unlocked.ToHashSet();
             techList = allTechs.Where(tech => tech.GetAllDisciplines().Any(d => db.SupportedDisciplines.Contains(d))).ToDictionary( // Mono - .Where() filter
                 proto => proto.ID,
                 proto =>
@@ -80,7 +93,7 @@ public sealed partial class ResearchSystem
                         return ResearchAvailability.Researched;
 
                     var prereqsMet = proto.TechnologyPrerequisites.All(p => unlockedTechs.Contains(p));
-                    var canAfford = server.Points >= proto.Cost;
+                    var canAfford = server.Points >= ResearchUnlockAll.Cost(proto, discounts);
 
                     return prereqsMet ?
                         (canAfford ? ResearchAvailability.Available : ResearchAvailability.PrereqsMet)
@@ -96,12 +109,21 @@ public sealed partial class ResearchSystem
         }
 
         _uiSystem.SetUiState(uid, ResearchConsoleUiKey.Key,
-            new ResearchConsoleBoundInterfaceState(points, techList));
+            new ResearchConsoleBoundInterfaceState(points, techList, boundServer, discounts, unlocked, supported));
         // R&D Console Rework End
     }
 
     // SCM-start
-    private void QueueConsoleUpdate(EntityUid uid)
+    internal void QueueResearchPriceUpdate(EntityUid server)
+    {
+        if (!TryComp<ResearchServerComponent>(server, out var points))
+            return;
+
+        foreach (var client in points.Clients)
+            QueueConsoleUpdate(client);
+    }
+
+    internal void QueueConsoleUpdate(EntityUid uid)
     {
         if (_uiSystem.IsUiOpen(uid, ResearchConsoleUiKey.Key))
             _pendingConsoleUpdates.Add(uid);
