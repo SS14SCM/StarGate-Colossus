@@ -28,7 +28,7 @@
     speed: 360
 
 - type: entity
-  parent: [ ClothingOuterHardsuitBase, BaseSuitSiren ]
+  parent: [ ClothingOuterHardsuitBase, BaseSuitSiren, MonoEnergyShieldClothing ]
   id: ClothingOuterHardsuitTrauma
   name: armed trauma unit T-23 tacsuit
   description: The standard combat suit for the Armed Trauma Unit. It has an integrated limited-range mass scanner in the helmet.
@@ -46,6 +46,32 @@
     reduction: 0.35
   - type: ExplosionResistance
     damageCoefficient: 0.6
+  - type: PersonalShield
+    visuals:
+      color: "#40E0D0"
+      scale: 2
+      fillLevel: 0.1
+      coreFade: 0.85
+    shield:
+      maxCharge: 150
+      regenRate: 5
+      spinupTime: 0.5
+      breakCooldown: 17
+      powerDraw: 1
+      blockModifier:
+        coefficients:
+          Piercing: 0.5
+          Heat: 1.5
+          Radiation: 2.5
+          Shock: 2.5
+  - type: Battery
+    maxCharge: 100
+    startingCharge: 100
+  - type: BatterySelfRecharger
+    autoRecharge: true
+    autoRechargeRate: 5
+  - type: UseDelay
+    delay: 10
   - type: Armor
     modifiers:
       coefficients:
