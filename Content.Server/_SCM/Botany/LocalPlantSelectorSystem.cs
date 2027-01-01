@@ -25,6 +25,7 @@ using Content.Shared.GameTicking;
 using Content.Shared.Hands.EntitySystems;
 using Content.Shared.Interaction;
 using Content.Shared.Interaction.Events;
+using Content.Shared.Materials;
 using Content.Shared.Verbs;
 using Robust.Shared.Prototypes;
 using Robust.Shared.Random;
@@ -106,8 +107,12 @@ public sealed partial class LocalPlantSelectorSystem : EntitySystem
     public override void Initialize()
     {
         base.Initialize();
+        SubscribeLocalEvent<PlantAnalyzerComponent, ReclaimAttemptEvent>(OnAnalyzerReclaimAttempt);
+        SubscribeLocalEvent<LocalPlantSelectorComponent, ReclaimAttemptEvent>(OnSelectorReclaimAttempt);
         SubscribeLocalEvent<LocalPlantSelectorComponent, AfterInteractEvent>(OnAfterInteract);
         SubscribeLocalEvent<LocalPlantSelectorComponent, InteractUsingEvent>(OnBottleInput);
+        SubscribeLocalEvent<PlantAnalyzerComponent, InteractUsingEvent>(OnMountedBottleInput);
+        SubscribeLocalEvent<PlantAnalyzerComponent, GetVerbsEvent<Verb>>(OnMountedReturnVerb);
         SubscribeLocalEvent<LocalPlantSelectorComponent, ExaminedEvent>(OnExamined);
         SubscribeLocalEvent<LocalPlantSelectorComponent, DroppedEvent>(OnDropped);
         SubscribeLocalEvent<LocalPlantSelectorComponent, SolutionTransferredEvent>(OnTransferred);
@@ -125,6 +130,21 @@ public sealed partial class LocalPlantSelectorSystem : EntitySystem
             subs.Event<SelectorUniqueStudyMessage>((Entity<PlantAnalyzerComponent> ent, ref SelectorUniqueStudyMessage msg) => StudyUnique(ent.Owner, msg));
             // The analyzer owns the general BoundUIClosedEvent on this component.
         });
+    }
+
+    private void OnAnalyzerReclaimAttempt(Entity<PlantAnalyzerComponent> ent, ref ReclaimAttemptEvent args)
+    {
+        if (_slots.TryGetSlot(ent.Owner, SelectorSlot, out var slot) && slot.Item != null)
+            args.Reason = "scm-reclaimer-detach-selector";
+    }
+
+    private void OnSelectorReclaimAttempt(Entity<LocalPlantSelectorComponent> ent, ref ReclaimAttemptEvent args)
+    {
+        // Never rebuild or convert the arbitrary-sized reserve into a physical solution here.
+        if (ent.Comp.ReserveRound == _ticker.RoundId && ent.Comp.Reserve.Values.Any(value => value > 0) ||
+            _solutions.TryGetSolution(ent.Owner, Reservoir, out _, out var input) && input.Volume > FixedPoint2.Zero ||
+            _solutions.TryGetSolution(ent.Owner, Outlet, out _, out var output) && output.Volume > FixedPoint2.Zero)
+            args.Reason = "scm-reclaimer-empty-selector";
     }
 
     private void OnRoundCleanup(RoundRestartCleanupEvent args)
@@ -262,20 +282,40 @@ public sealed partial class LocalPlantSelectorSystem : EntitySystem
         _hands.GetActiveItem(user) == selector && _action.CanInteract(user, target) &&
         _action.CanUseHeldEntity(user, selector) && _interaction.InRangeAndAccessible(user, target);
 
-    private void OnBottleInput(EntityUid uid, LocalPlantSelectorComponent component, InteractUsingEvent args)
+    private void OnBottleInput(EntityUid uid, LocalPlantSelectorComponent component, InteractUsingEvent args) =>
+        BottleInput(uid, uid, component, args);
+
+    private void OnMountedBottleInput(EntityUid host, PlantAnalyzerComponent _, InteractUsingEvent args)
+    {
+        if (_analyzer.TryGetMountedSelector(host, out var module))
+            BottleInput(host, module, Comp<LocalPlantSelectorComponent>(module), args);
+    }
+
+    private void BottleInput(EntityUid host, EntityUid module, LocalPlantSelectorComponent component, InteractUsingEvent args)
     {
         if (args.Handled || !TryComp<SolutionTransferComponent>(args.Used, out var transfer) || !transfer.CanSend ||
-            !_hands.IsHolding(args.User, args.Used) || !_action.CanInteract(args.User, uid) ||
-            !_interaction.InRangeAndAccessible(args.User, uid) ||
-            !_solutions.TryGetDrainableSolution(args.Used, out var source, out _) ||
-            !_solutions.TryGetSolution(uid, Reservoir, out var input, out _))
+            !_hands.IsHolding(args.User, args.Used) || !_action.CanInteract(args.User, host) ||
+            !_interaction.InRangeAndAccessible(args.User, host))
             return;
 
-        args.Handled = true;
-        Deposit(uid, component);
-        _transfer.Transfer(args.User, args.Used, source.Value, uid, input.Value, transfer.TransferAmount);
-        Deposit(uid, component);
+        args.Handled = Fill(module, component, args.User, args.Used, transfer.TransferAmount);
     }
+
+    // Access checks belong to the clicked/held device; the solution and its filter always belong to the module.
+    private bool Fill(EntityUid module, LocalPlantSelectorComponent component, EntityUid user, EntityUid container, FixedPoint2 amount)
+    {
+        if (!_solutions.TryGetDrainableSolution(container, out var source, out _) ||
+            !_solutions.TryGetSolution(module, Reservoir, out var input, out _))
+            return false;
+
+        Deposit(module, component);
+        _transfer.Transfer(user, container, source.Value, module, input.Value, amount);
+        return true;
+    }
+
+    public bool TryFillMounted(EntityUid host, EntityUid user, EntityUid container) =>
+        _analyzer.TryGetMountedSelector(host, out var module) && CanReach(user, host, container) &&
+        Fill(module, Comp<LocalPlantSelectorComponent>(module), user, container, TransferBatch);
 
 
     private void OnAfterInteract(EntityUid uid, LocalPlantSelectorComponent component, AfterInteractEvent args)
@@ -289,14 +329,7 @@ public sealed partial class LocalPlantSelectorSystem : EntitySystem
                 _popup.PopupEntity(Loc.GetString("scm-local-selector-invalid"), target, args.User);
             return;
         }
-        if (_solutions.TryGetDrainableSolution(target, out var source, out _) &&
-            _solutions.TryGetSolution(uid, Reservoir, out var input, out _))
-        {
-            args.Handled = true;
-            Deposit(uid, component);
-            _transfer.Transfer(args.User, target, source.Value, uid, input.Value, TransferBatch);
-            Deposit(uid, component);
-        }
+        args.Handled = Fill(uid, component, args.User, target, TransferBatch);
     }
 
     public bool TryOpenFromAnalyzer(EntityUid selector, EntityUid analyzer, EntityUid actor, EntityUid target) =>
@@ -339,7 +372,16 @@ public sealed partial class LocalPlantSelectorSystem : EntitySystem
     }
 
     // Return a selected reagent in batches into a held container; a rejected transfer never debits the reserve.
-    private void OnReturnVerb(Entity<LocalPlantSelectorComponent> ent, ref GetVerbsEvent<Verb> args)
+    private void OnReturnVerb(Entity<LocalPlantSelectorComponent> ent, ref GetVerbsEvent<Verb> args) =>
+        AddReturnVerbs(ent.Owner, ent, ref args);
+
+    private void OnMountedReturnVerb(Entity<PlantAnalyzerComponent> host, ref GetVerbsEvent<Verb> args)
+    {
+        if (_analyzer.TryGetMountedSelector(host.Owner, out var module))
+            AddReturnVerbs(host.Owner, (module, Comp<LocalPlantSelectorComponent>(module)), ref args);
+    }
+
+    private void AddReturnVerbs(EntityUid host, Entity<LocalPlantSelectorComponent> ent, ref GetVerbsEvent<Verb> args)
     {
         if (!args.CanAccess || !args.CanInteract || args.Using is not { } container || container == ent.Owner ||
             !_solutions.TryGetRefillableSolution(container, out _, out _))
@@ -351,7 +393,7 @@ public sealed partial class LocalPlantSelectorSystem : EntitySystem
             args.Verbs.Add(new Verb
             {
                 Text = Loc.GetString("scm-local-selector-return-liquid"),
-                Act = () => Return(ent, container, user, null),
+                Act = () => Return(host, ent, container, user, null),
             });
         }
 
@@ -366,15 +408,17 @@ public sealed partial class LocalPlantSelectorSystem : EntitySystem
             {
                 Text = Loc.GetString("scm-local-selector-withdraw", ("reagent",
                     _prototypes.Index<ReagentPrototype>(id).LocalizedName)),
-                Act = () => Return(ent, container, user, id),
+                Act = () => Return(host, ent, container, user, id),
             });
         }
     }
 
-    private void Return(Entity<LocalPlantSelectorComponent> ent, EntityUid container, EntityUid user, string? reagent)
+    private void Return(EntityUid host, Entity<LocalPlantSelectorComponent> ent, EntityUid container, EntityUid user, string? reagent)
     {
-        if (!_hands.IsHolding(user, container) || !_action.CanInteract(user, ent.Owner) ||
-            !_interaction.InRangeAndAccessible(user, ent.Owner) ||
+        if (TerminatingOrDeleted(host) || TerminatingOrDeleted(ent.Owner) ||
+            (host != ent.Owner && (!_analyzer.TryGetMountedSelector(host, out var current) || current != ent.Owner)) ||
+            !_hands.IsHolding(user, container) || !_action.CanInteract(user, host) ||
+            !_interaction.InRangeAndAccessible(user, host) ||
             !_solutions.TryGetRefillableSolution(container, out var target, out var targetSolution))
             return;
 

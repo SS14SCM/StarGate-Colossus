@@ -85,6 +85,14 @@ public sealed partial class MaterialReclaimerSystem : SharedMaterialReclaimerSys
         if (args.Handled)
             return;
 
+        // Consume a refused click so the used tool cannot instead siphon the machine's output.
+        if (GetReclaimBlocker(args.Used) is { } reason)
+        {
+            _popup.PopupEntity(Loc.GetString(reason), entity.Owner, args.User);
+            args.Handled = true;
+            return;
+        }
+
         // if we're trying to get a solution out of the reclaimer, don't destroy it
         // if (_solutionContainer.TryGetSolution(entity.Owner, entity.Comp.SolutionContainerId, out _, out var outputSolution) && outputSolution.Contents.Any()) // Frontier: previous implementation
         if (_solutionContainer.TryGetSolution(entity.Owner, entity.Comp.SolutionContainerId, out _, out var outputSolution)) // Frontier: do not trash solution containers if the reclaimer is empty
@@ -197,6 +205,10 @@ public sealed partial class MaterialReclaimerSystem : SharedMaterialReclaimerSys
         // SCM-end
 
         if (!Resolve(uid, ref component))
+            return;
+
+        // A direct reclaim or a device loaded after admission must not bypass the safety check.
+        if (GetReclaimBlocker(item) != null)
             return;
 
         // SCM-start: industrial grinders use the material reclaimer path, not the countertop grinder.

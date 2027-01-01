@@ -32,7 +32,7 @@ public sealed partial class PlantHolderSystem
     }
 
     private static bool IsTimed(PlantExperimentKind kind) => kind is PlantExperimentKind.Hyperzine or
-        PlantExperimentKind.Blood or PlantExperimentKind.Toxin or PlantExperimentKind.Pests or
+        PlantExperimentKind.Toxin or PlantExperimentKind.Pests or
         PlantExperimentKind.Cold or PlantExperimentKind.Vacuum or PlantExperimentKind.Fire;
 
     private bool Condition(EntityUid uid, PlantHolderComponent holder, PlantExperimentRulePrototype rule,
@@ -41,8 +41,6 @@ public sealed partial class PlantHolderSystem
         current = secondary = 0;
         switch (rule.Kind)
         {
-            case PlantExperimentKind.Blood:
-                return (current = holder.NutritionLevel) <= rule.Threshold;
             case PlantExperimentKind.Toxin:
                 return (current = holder.Toxins) >= rule.Threshold;
             case PlantExperimentKind.Pests:
@@ -102,37 +100,22 @@ public sealed partial class PlantHolderSystem
                 holder.PendingExperiment = null;
             if (!state.Elapsed(_gameTiming.CurTime, rule.DurationSeconds))
                 continue;
-            if (rule.Kind == PlantExperimentKind.Blood)
-            {
-                if (state.Consumed >= rule.Quantity)
-                    holder.PendingExperiment ??= rule;
-            }
-            else if (scheduled && rule.Kind is not (PlantExperimentKind.Hyperzine or PlantExperimentKind.Pests))
+            if (scheduled && rule.Kind is not (PlantExperimentKind.Hyperzine or PlantExperimentKind.Pests))
                 holder.PendingExperiment ??= rule;
         }
     }
 
-    private void ObserveMetabolizedReagent(EntityUid uid, PlantHolderComponent holder, ReagentQuantity entry, float beforeNutrition)
+    private void ObserveMetabolizedReagent(EntityUid uid, PlantHolderComponent holder, ReagentQuantity entry)
     {
         foreach (var rule in Experiments(holder))
         {
-            if (rule.Kind == PlantExperimentKind.Blood)
+            if ((rule.Kind == PlantExperimentKind.Blood && entry.Reagent.Prototype == "Blood") ||
+                (rule.Kind == PlantExperimentKind.Nothing && entry.Reagent.Prototype == "Nothing") ||
+                (rule.Kind == PlantExperimentKind.Absorb && rule.Reagent is { } reagent && reagent == entry.Reagent.Prototype &&
+                 holder.Seed?.MutationPrototypes.Contains(rule.Target) == true))
             {
                 var state = State(holder, rule);
-                var eligible = beforeNutrition <= rule.Threshold && holder.NutritionLevel <= rule.Threshold;
-                state.Observe(eligible, _gameTiming.CurTime);
-                if (!eligible && holder.PendingExperiment == rule)
-                    holder.PendingExperiment = null;
-                if (eligible && entry.Reagent.Prototype == "Blood")
-                    state.Consume(entry.Quantity.Float());
-                if (eligible && state.Consumed >= rule.Quantity &&
-                    state.Elapsed(_gameTiming.CurTime, rule.DurationSeconds))
-                    holder.PendingExperiment ??= rule;
-            }
-            else if (rule.Kind == PlantExperimentKind.Nothing && entry.Reagent.Prototype == "Nothing")
-            {
-                var state = State(holder, rule);
-                state.Consume(entry.Quantity.Float());
+                state.Consume(entry.Quantity);
                 if (state.Consumed >= rule.Quantity)
                     holder.PendingExperiment ??= rule;
             }
@@ -212,7 +195,7 @@ public sealed partial class PlantHolderSystem
         var progress = holder.ExperimentProgress?.GetValueOrDefault(rule.ID);
         if (rule.Kind != PlantExperimentKind.Cross &&
             (progress == null || IsTimed(rule.Kind) && !progress.Elapsed(_gameTiming.CurTime, rule.DurationSeconds) ||
-             (rule.Kind is PlantExperimentKind.Blood or PlantExperimentKind.Nothing) && progress.Consumed < rule.Quantity ||
+             (rule.Kind is PlantExperimentKind.Blood or PlantExperimentKind.Nothing or PlantExperimentKind.Absorb) && progress.Consumed < rule.Quantity ||
              rule.Kind == PlantExperimentKind.Recovery && progress.Recoveries < rule.Quantity ||
              rule.Kind == PlantExperimentKind.Hyperzine && progress.StressCycles < HyperzineStressCycles ||
              rule.Kind == PlantExperimentKind.Pests && progress.StressCycles < KillerTomatoStressCycles))
@@ -262,7 +245,7 @@ public sealed partial class PlantHolderSystem
             {
                 PlantExperimentKind.Hyperzine or PlantExperimentKind.Pests => progress?.StressCycles ?? 0,
                 PlantExperimentKind.Recovery => progress?.Recoveries ?? 0,
-                _ => (int) (progress?.Consumed ?? 0),
+                _ => progress?.Consumed.Int() ?? 0,
             };
             var goal = rule.Kind switch
             {
@@ -283,7 +266,7 @@ public sealed partial class PlantHolderSystem
                 Math.Clamp(count, 0, Math.Max(goal, 0)), Math.Max(goal, 0),
                 Display(current, rule.Kind == PlantExperimentKind.Recovery), rule.Threshold,
                 Display(secondary, true), rule.SecondaryThreshold, condition, progress?.RecoveryArmed ?? false,
-                holder.PendingExperiment == rule, pollenName));
+                holder.PendingExperiment == rule, pollenName, rule.Reagent?.Id, rule.ItemHint?.Id));
         }
         return readings;
     }

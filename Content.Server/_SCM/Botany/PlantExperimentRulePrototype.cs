@@ -1,4 +1,7 @@
 using Content.Shared._SCM.Botany;
+using Content.Shared.Chemistry.Reagent;
+using Content.Shared.Stacks;
+using Robust.Shared.Localization;
 using Robust.Shared.Prototypes;
 
 namespace Content.Server.Botany.Systems;
@@ -16,4 +19,16 @@ public sealed partial class PlantExperimentRulePrototype : IPrototype
     [DataField] public float DurationSeconds;
     [DataField] public int Quantity;
     [DataField] public ProtoId<SeedPrototype>? Pollen;
+    [DataField] public ProtoId<ReagentPrototype>? Reagent;
+
+    // Item rules deliberately identify an exact prototype, or a stack type (all genuine stack sizes).
+    [DataField] public EntProtoId? Item;
+    [DataField] public ProtoId<StackPrototype>? ItemStack;
+    [DataField] public PlantExperimentItemUse ItemUse;
+    [DataField] public LocId? ItemHint;
+}
+
+public enum PlantExperimentItemUse : byte
+{
+    None, DryCube, BlankPaper, Horn, CrayonCharge, Stack
 }

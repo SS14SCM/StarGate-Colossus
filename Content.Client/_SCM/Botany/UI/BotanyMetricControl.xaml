@@ -1,10 +1,21 @@
 <PanelContainer xmlns="https://spacestation14.io"
-                HorizontalExpand="True">
-    <BoxContainer Orientation="Horizontal">
-        <PanelContainer Name="Accent" SetWidth="3" VerticalExpand="True" />
-        <BoxContainer Orientation="Vertical" Margin="6 4" HorizontalExpand="True">
-            <Label Name="Title" StyleClasses="SCMConsoleCaption" />
-            <Label Name="Value" StyleClasses="SCMConsoleValue" />
+                xmlns:analyzer="clr-namespace:Content.Client._Mono.PlantAnalyzer.UI"
+                HorizontalExpand="True" MouseFilter="Ignore">
+    <BoxContainer Orientation="Horizontal" MouseFilter="Ignore">
+        <PanelContainer Name="Accent" SetWidth="3" VerticalExpand="True" MouseFilter="Ignore" />
+        <BoxContainer Orientation="Vertical" Margin="6 4" HorizontalExpand="True" MouseFilter="Ignore">
+            <Label Name="Title" StyleClasses="SCMConsoleCaption" MouseFilter="Ignore" />
+            <Label Name="Value" StyleClasses="SCMConsoleValue" MouseFilter="Ignore" />
+            <BoxContainer Name="RangeValues" Orientation="Horizontal" SeparationOverride="3" Visible="False" MouseFilter="Ignore">
+                <analyzer:AnalyzerGeneRow Name="LowerRow" Orientation="Horizontal" HorizontalAlignment="Left" MinWidth="34">
+                    <Label Name="LowerValue" StyleClasses="SCMConsoleValue" MouseFilter="Ignore" />
+                </analyzer:AnalyzerGeneRow>
+                <Label Text="–" StyleClasses="SCMConsoleValue" MouseFilter="Ignore" />
+                <analyzer:AnalyzerGeneRow Name="UpperRow" Orientation="Horizontal" HorizontalAlignment="Left" MinWidth="34">
+                    <Label Name="UpperValue" StyleClasses="SCMConsoleValue" MouseFilter="Ignore" />
+                </analyzer:AnalyzerGeneRow>
+                <Label Name="RangeUnit" StyleClasses="SCMConsoleValue" MouseFilter="Ignore" />
+            </BoxContainer>
             <ProgressBar Name="Progress" MinValue="0" MaxValue="1" MinHeight="8" Margin="0 3 0 0" Visible="False" />
         </BoxContainer>
     </BoxContainer>

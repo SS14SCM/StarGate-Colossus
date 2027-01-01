@@ -82,8 +82,14 @@ public sealed partial class PlantAnalyzerSystem : EntitySystem
 
     private void OnAfterInteract(Entity<PlantAnalyzerComponent> ent, ref AfterInteractEvent args)
     {
-        if (args.Target is not { } target || !args.CanReach || ent.Comp.DoAfter != null || !IsPlantTarget(target))
+        if (args.Handled || args.Target is not { } target || !args.CanReach || ent.Comp.DoAfter != null)
             return;
+
+        if (!IsPlantTarget(target))
+        {
+            args.Handled = _selector.TryFillMounted(ent.Owner, args.User, target); // SCM: use the installed module's reserve
+            return;
+        }
 
         var doAfter = new DoAfterArgs(EntityManager, args.User, ent.Comp.Settings.ScanDelay, new PlantAnalyzerDoAfterEvent(), ent, target: target, used: ent)
         {
@@ -270,15 +276,32 @@ public sealed partial class PlantAnalyzerSystem : EntitySystem
         (HasComp<SeedComponent>(target) || tray && TryComp<PlantHolderComponent>(target, out var holder) &&
             !holder.Dead && holder.Health > 0 && holder.OccupantRevision == analyzer.ScanOccupantRevision);
 
-    private static Dictionary<PlantGene, float> ReadGenes(SeedData seed) => new()
+    private static Dictionary<PlantGene, float> ReadGenes(SeedData seed)
     {
-        [PlantGene.Endurance] = seed.Endurance,
-        [PlantGene.Yield] = seed.Yield,
-        [PlantGene.Lifespan] = seed.Lifespan,
-        [PlantGene.Maturation] = seed.Maturation,
-        [PlantGene.Production] = seed.Production,
-        [PlantGene.Potency] = seed.Potency,
-    };
+        // Read raw genes: selector projections and species-bound chemistry never enter the bank.
+        var genes = new Dictionary<PlantGene, float>
+        {
+            [PlantGene.Endurance] = seed.Endurance,
+            [PlantGene.Lifespan] = seed.Lifespan,
+            [PlantGene.Maturation] = seed.Maturation,
+            [PlantGene.Production] = seed.Production,
+            [PlantGene.Potency] = seed.Potency,
+            [PlantGene.WaterConsumption] = seed.WaterConsumption,
+            [PlantGene.NutrientConsumption] = seed.NutrientConsumption,
+            [PlantGene.LowHeatTolerance] = MathF.Max(0, seed.IdealHeat - seed.HeatTolerance),
+            [PlantGene.HighHeatTolerance] = seed.IdealHeat + seed.HeatTolerance,
+            [PlantGene.LowPressureTolerance] = seed.LowPressureTolerance,
+            [PlantGene.HighPressureTolerance] = seed.HighPressureTolerance,
+            [PlantGene.PestTolerance] = seed.PestTolerance,
+            [PlantGene.WeedTolerance] = seed.WeedTolerance,
+            [PlantGene.ToxinsTolerance] = seed.ToxinsTolerance,
+        };
+        // Bank samples are floats. Never copy a different, rounded integer from an exotic/admin genotype.
+        var bankYield = (float) seed.Yield;
+        if ((double) bankYield == seed.Yield)
+            genes[PlantGene.Yield] = seed.Yield;
+        return genes;
+    }
 
     private PlantGene[] ReadExtracted(EntityUid target, PlantHolderComponent holder, SeedData seed)
     {
@@ -407,6 +430,21 @@ public sealed partial class PlantAnalyzerSystem : EntitySystem
             case PlantGene.Maturation: seed.Maturation = sample.Value; break;
             case PlantGene.Production: seed.Production = sample.Value; break;
             case PlantGene.Potency: seed.Potency = sample.Value; break;
+            case PlantGene.WaterConsumption: seed.WaterConsumption = sample.Value; break;
+            case PlantGene.NutrientConsumption: seed.NutrientConsumption = sample.Value; break;
+            case PlantGene.LowPressureTolerance: seed.LowPressureTolerance = sample.Value; break;
+            case PlantGene.HighPressureTolerance: seed.HighPressureTolerance = sample.Value; break;
+            case PlantGene.PestTolerance: seed.PestTolerance = sample.Value; break;
+            case PlantGene.WeedTolerance: seed.WeedTolerance = sample.Value; break;
+            case PlantGene.ToxinsTolerance: seed.ToxinsTolerance = sample.Value; break;
+            case PlantGene.LowHeatTolerance:
+            case PlantGene.HighHeatTolerance:
+                // Native temperature genes store a centre and radius; the bank exposes independent bounds in kelvin.
+                var low = sample.Gene == PlantGene.LowHeatTolerance ? sample.Value : MathF.Max(0, seed.IdealHeat - seed.HeatTolerance);
+                var high = sample.Gene == PlantGene.HighHeatTolerance ? sample.Value : seed.IdealHeat + seed.HeatTolerance;
+                seed.IdealHeat = (float) (((double) high + low) / 2);
+                seed.HeatTolerance = (float) (((double) high - low) / 2);
+                break;
             default: throw new ArgumentOutOfRangeException(nameof(sample));
         }
     }

@@ -1,4 +1,4 @@
-# Directed experiments, exact Lagoon RC73 conditions on target native seed IDs.
+# Directed experiments on native Colossus seed IDs.
 - type: scmPlantExperiment
   id: SCMHyperzineCoffee
   source: coffee
@@ -13,8 +13,6 @@
   source: tomato
   target: bloodTomato
   kind: Blood
-  threshold: 5
-  durationSeconds: 300
   quantity: 100
 
 - type: scmPlantExperiment
@@ -87,3 +85,170 @@
   target: firealoe
   kind: Fire
   durationSeconds: 30
+
+# Additional optional directed paths for native mutation branches.
+- type: scmPlantExperiment
+  id: SCMMeatwheatProtein
+  source: wheat
+  target: meatwheat
+  kind: Absorb
+  reagent: UncookedAnimalProteins
+  quantity: 9
+
+- type: scmPlantExperiment
+  id: SCMLemoonMilk
+  source: lemon
+  target: lemoon
+  kind: Absorb
+  reagent: Milk
+  quantity: 10
+
+- type: scmPlantExperiment
+  id: SCMSteelcapIron
+  source: towercap
+  target: steelcap
+  kind: Absorb
+  reagent: Iron
+  quantity: 10
+
+- type: scmPlantExperiment
+  id: SCMGlasstleSilicon
+  source: galaxythistle
+  target: glasstle
+  kind: Absorb
+  reagent: Silicon
+  quantity: 5
+
+- type: scmPlantExperiment
+  id: SCMKoibeanCarp
+  source: soybeans
+  target: koibean
+  kind: Absorb
+  reagent: CarpoToxin
+  quantity: 5
+
+- type: scmPlantExperiment
+  id: SCMHolymelonWater
+  source: watermelon
+  target: holymelon
+  kind: Absorb
+  reagent: Holywater
+  quantity: 5
+
+- type: scmPlantExperiment
+  id: SCMEggfruitEgg
+  source: eggplant
+  target: eggy
+  kind: Absorb
+  reagent: Egg
+  quantity: 6
+
+- type: scmPlantExperiment
+  id: SCMGoldenAppleGold
+  source: apple
+  target: goldenApple
+  kind: Absorb
+  reagent: Gold
+  quantity: 10
+
+- type: scmPlantExperiment
+  id: SCMBlueTomatoCross
+  source: tomato
+  target: blueTomato
+  kind: Cross
+  pollen: banana
+
+- type: scmPlantExperiment
+  id: SCMJuniperCross
+  source: teaPlant
+  target: juniper
+  kind: Cross
+  pollen: berries
+
+- type: scmPlantExperiment
+  id: SCMDeathNettleCross
+  source: nettle
+  target: deathNettle
+  kind: Cross
+  pollen: chili
+
+- type: scmPlantExperiment
+  id: SCMLilyCross
+  source: poppy
+  target: lily
+  kind: Cross
+  pollen: aloe
+
+- type: scmPlantExperiment
+  id: SCMBluePumpkinCross
+  source: pumpkin
+  target: bluePumpkin
+  kind: Cross
+  pollen: blueTomato
+
+- type: scmPlantExperiment
+  id: SCMRedOnionCross
+  source: onion
+  target: onionred
+  kind: Cross
+  pollen: tomato
+
+- type: scmPlantExperiment
+  id: SCMWorldPeaCross
+  source: laughinPea
+  target: worldPea
+  kind: Cross
+  pollen: poppy
+
+- type: scmPlantExperiment
+  id: SCMMintCold
+  source: teaPlant
+  target: mint
+  kind: Cold
+  threshold: 278.15
+  durationSeconds: 60
+
+- type: scmPlantExperiment
+  id: SCMMonkananaCube
+  source: banana
+  target: monkanana
+  kind: Item
+  item: MonkeyCube
+  itemUse: DryCube
+  itemHint: botany-analyzer-experiment-monkanana
+
+- type: scmPlantExperiment
+  id: SCMPapercanePaper
+  source: sugarcane
+  target: papercane
+  kind: Item
+  item: Paper
+  itemUse: BlankPaper
+  itemHint: botany-analyzer-experiment-papercane
+
+- type: scmPlantExperiment
+  id: SCMLaughinPeaHorn
+  source: pea
+  target: laughinPea
+  kind: Item
+  item: BikeHorn
+  itemUse: Horn
+  itemHint: botany-analyzer-experiment-laughin-pea
+
+- type: scmPlantExperiment
+  id: SCMRainbowCannabisCrayon
+  source: cannabis
+  target: rainbowCannabis
+  kind: Item
+  item: CrayonRainbow
+  itemUse: CrayonCharge
+  itemHint: botany-analyzer-experiment-rainbow
+
+- type: scmPlantExperiment
+  id: SCMExtradimensionalOrangeCrystal
+  source: orange
+  target: extradimensionalOrange
+  kind: Item
+  itemStack: Bluespace
+  itemUse: Stack
+  itemHint: botany-analyzer-experiment-extradimensional-orange
