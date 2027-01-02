@@ -44,6 +44,11 @@ public sealed partial class VehicleTurretSystem : EntitySystem
     [Dependency] private SharedTransformSystem _transform = default!;
     [Dependency] private IGameTiming _timing = default!; // SCM
 
+    // SCM-start
+    [Dependency] private VehicleEngineSystem _engine = default!;
+    [Dependency] private Robust.Shared.Physics.Systems.SharedPhysicsSystem _physics = default!;
+    // SCM-end
+
     public const float PixelsPerMeter = 32f;
     public const double DefaultSpriteDirectionBias = -0.05;
     private const float HullExitMargin = 0.2f;
@@ -58,6 +63,7 @@ public sealed partial class VehicleTurretSystem : EntitySystem
         SubscribeLocalEvent<LimitedChargesAmmoComponent, UseInHandEvent>(OnMatterInHand);
         // SCM-end
         SubscribeNetworkEvent<VehicleTurretAimEvent>(OnAim);
+        SubscribeLocalEvent<VehicleSeatsComponent, VehicleTorpedoActionEvent>(OnTorpedo); // SCM
         SubscribeLocalEvent<VehicleOccupantComponent, SCMGetGunEvent>(OnGetGun);
         SubscribeLocalEvent<VehicleOccupantComponent, ShotAttemptedEvent>(OnShotAttempted); // SCM
         SubscribeLocalEvent<VehicleOccupantComponent, SCMGetShootOriginEvent>(OnOccupantShootOrigin);
@@ -367,6 +373,16 @@ public sealed partial class VehicleTurretSystem : EntitySystem
             return;
 
         var vehicle = ent.Comp.Vehicle;
+        // SCM-start
+        if (args.Gun == vehicle && CanFireFixedGun(vehicle, ent.Owner))
+        {
+            var muzzle = FlightMuzzle(vehicle, out var forward);
+            args.Origin = muzzle;
+            args.Target = _transform.ToCoordinates(new MapCoordinates(
+                _transform.ToMapCoordinates(muzzle).Position + forward * MaxAimDistance, Transform(vehicle).MapID));
+            return;
+        }
+        // SCM-end
         if (IsManning(vehicle, ent.Owner) && // SCM
             TryGetTurretVehicle(args.Gun, out var turret) && turret.Owner == vehicle)
         {
@@ -489,8 +505,52 @@ public sealed partial class VehicleTurretSystem : EntitySystem
     // SCM-end
 
     // SCM-start
+    private bool CanFireFixedGun(EntityUid vehicle, EntityUid pilot)
+    {
+        return TryComp<VehicleSeatsComponent>(vehicle, out var seats) && seats.FlightControls &&
+            seats.Driver == pilot && HasComp<GunComponent>(vehicle) &&
+            TryComp<VehicleEngineComponent>(vehicle, out var engine) && _engine.CanDrive(engine) &&
+            !(TryComp<VehicleIntegrityComponent>(vehicle, out var integrity) && integrity.Wrecked);
+    }
+
+    private EntityCoordinates FlightMuzzle(EntityUid vehicle, out Vector2 forward)
+    {
+        var (pos, rotation) = _transform.GetWorldPositionRotation(vehicle);
+        forward = rotation.ToWorldVec();
+        return _transform.ToCoordinates(new MapCoordinates(pos + forward * 0.9f, Transform(vehicle).MapID));
+    }
+
+    private void OnTorpedo(Entity<VehicleSeatsComponent> ent, ref VehicleTorpedoActionEvent args)
+    {
+        if (args.Handled || ent.Comp.Torpedo is not { } proto ||
+            !CanFireFixedGun(ent, args.Performer) || ent.Comp.NextTorpedo > _timing.CurTime)
+            return;
+
+        args.Handled = true;
+        if (_net.IsClient)
+            return;
+
+        var muzzle = FlightMuzzle(ent, out var forward);
+        var origin = _transform.ToMapCoordinates(muzzle);
+        var side = new Vector2(-forward.Y, forward.X);
+        var velocity = _physics.GetMapLinearVelocity(ent.Owner);
+        for (var i = 0; i < ent.Comp.SalvoSize; i++)
+        {
+            var lane = i - (ent.Comp.SalvoSize - 1) * 0.5f;
+            var start = _transform.ToCoordinates(new MapCoordinates(origin.Position + side * (lane * 0.45f), origin.MapId));
+            var missile = Spawn(proto, start);
+            var direction = Angle.FromDegrees(lane * 4).RotateVec(forward);
+            _guns.ShootProjectile(missile, direction, velocity - _physics.GetMapLinearVelocity(start.EntityId),
+                ent, args.Performer, ent.Comp.LaunchSpeed);
+        }
+        ent.Comp.NextTorpedo = _timing.CurTime + TimeSpan.FromSeconds(10);
+    }
+
     private EntityUid? GetCrewGun(Entity<VehicleOccupantComponent> ent)
     {
+        if (CanFireFixedGun(ent.Comp.Vehicle, ent.Owner))
+            return ent.Comp.Vehicle;
+
         if (ent.Comp.HandsBlocked && TryComp<VehicleTurretComponent>(ent.Comp.Vehicle, out var turret) && turret.Manned &&
             TryComp<VehicleSeatsComponent>(ent.Comp.Vehicle, out var seats) && seats.Gunner == ent.Owner &&
             TryGetSelectedWeapon(ent.Comp.Vehicle, turret, out var weapon, out _))
