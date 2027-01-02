@@ -1,5 +1,6 @@
 using Content.Shared.Chemistry.Reagent;
 using Content.Shared.EntityEffects;
+using Content.Server._SCM.Traits; // SCM
 using Content.Shared.Nutrition.Components;
 using Content.Shared.Nutrition.EntitySystems;
 using Robust.Shared.Prototypes;
@@ -24,7 +25,15 @@ public sealed partial class SatiateThirst : EntityEffect
     {
         var uid = args.TargetEntity;
         if (args.EntityManager.TryGetComponent(uid, out ThirstComponent? thirst))
-            args.EntityManager.System<ThirstSystem>().ModifyThirst(uid, thirst, HydrationFactor);
+        {
+            // SCM-start
+            var amount = HydrationFactor;
+            if (amount > 0 && args.EntityManager.TryGetComponent<BloodRecoveryModifierComponent>(uid, out var modifier))
+                amount *= modifier.SatiationMultiplier;
+
+            args.EntityManager.System<ThirstSystem>().ModifyThirst(uid, thirst, amount);
+            // SCM-end
+        }
     }
 
     protected override string? ReagentEffectGuidebookText(IPrototypeManager prototype, IEntitySystemManager entSys)

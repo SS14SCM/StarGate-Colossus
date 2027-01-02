@@ -555,7 +555,17 @@ public abstract partial class SharedSurgerySystem
                     ? $"{removedComp.Symmetry?.ToString().ToLower()} {removedComp.Part.ToString().ToLower()}"
                     : removedComp.Part.ToString().ToLower();
                 _body.TryCreatePartSlot(args.Part, slotName, partComp.PartType, out var _);
-                _body.AttachPart(args.Part, slotName, tool);
+                // SCM-start
+                if (!_body.AttachPart(args.Part, slotName, tool))
+                    continue;
+
+                // Insertion can enable a healthy tail before the surgeon seals the wound.
+                if (partComp.PartType == BodyPartType.Tail && partComp.Enabled)
+                {
+                    var disable = new BodyPartEnableChangedEvent(false);
+                    RaiseLocalEvent(tool, ref disable);
+                }
+                // SCM-end
                 EnsureComp<BodyPartReattachedComponent>(tool);
                 var ev = new BodyPartAttachedEvent((tool, partComp));
                 RaiseLocalEvent(args.Body, ref ev);

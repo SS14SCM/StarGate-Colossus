@@ -33,7 +33,10 @@ public sealed partial class ModifyBloodLevel : EntityEffect
             }
 
             // SCM-start
-            if (amt > 0 && args.EntityManager.HasComponent<NoExternalBloodRestoreComponent>(args.TargetEntity))
+            if (amt > 0
+                && args.EntityManager.TryGetComponent<NoExternalBloodRestoreComponent>(args.TargetEntity, out var restriction)
+                && (restriction.BlockedReagents == null
+                    || args is EntityEffectReagentArgs { Reagent: { } reagent } && restriction.BlockedReagents.Contains(reagent.ID)))
                 return;
             // SCM-end
 

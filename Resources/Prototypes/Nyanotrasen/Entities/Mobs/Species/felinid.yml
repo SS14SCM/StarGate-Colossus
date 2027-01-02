@@ -85,6 +85,7 @@
       Male: MaleFelinid
       Female: FemaleFelinid
       Unsexed: MaleFelinid
+  - type: MouseEater # SCM
   - type: Felinid
   - type: OwOAccent # SCM
   - type: NpcFactionMember

@@ -17,4 +17,12 @@ public sealed partial class BloodRecoveryModifierComponent : Component
     /// </summary>
     [DataField]
     public float BloodlossDamageMultiplier = 1f;
+
+    // SCM-start
+    [DataField]
+    public float SatiationMultiplier = 1f;
+
+    [DataField]
+    public float FedBloodRefreshMultiplier = 1f;
+    // SCM-end
 }

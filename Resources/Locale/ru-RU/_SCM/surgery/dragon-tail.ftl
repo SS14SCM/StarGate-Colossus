@@ -1,2 +1,10 @@
-﻿ent-SCMRemoveDragonTail = Удалить хвост дракона
-ent-SCMAttachDragonTail = Пришить хвост дракона
+﻿ent-SCMAttachTail = Пришить хвост
+ent-SCMTailShark = хвост плафеима
+ent-SCMTailAriral = хвост арирала
+ent-SCMTailDemon = хвост арканы
+ent-SCMTailReptilian = хвост унатха
+ent-SCMTailVulpkanin = хвост вульпканина
+ent-SCMTailAsakim = хвост азакима
+ent-SCMTailProtogen = хвост протогена
+ent-SCMTailHydrakin = хвост гидракина
+ent-SCMTailAvali = хвост авали

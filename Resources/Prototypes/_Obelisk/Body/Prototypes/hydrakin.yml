@@ -26,6 +26,7 @@
       - left arm
       - right leg
       - left leg
+      - tail # SCM
       - head # Shitmed
       organs:
         heart: OrganHydrakinHeart
@@ -33,6 +34,10 @@
         stomach: OrganHydrakinStomach
         liver: OrganHydrakinLiver
         kidneys: OrganHumanKidneys
+    # SCM-start
+    tail:
+      part: SCMTailHydrakin
+    # SCM-end
     right arm:
       part: RightArmHydrakin
       connections:

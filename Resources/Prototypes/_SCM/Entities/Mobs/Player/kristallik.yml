@@ -38,6 +38,20 @@
   # SCM-start
   - type: ActionsContainer
   - type: Wagging
+  - type: MouseEater
+    eatActionId: SCMActionKristallikEatMouse
+    requiredTag: Mouse
+  - type: CEZFlyer
+    flightSpeed: 0.35
+    flightMoveSpeedModifier: 0.35
+    hoverStaminaDrain: 4
+  - type: CEControllableFlight
+    startFlightDoAfter: 2
+  - type: NoExternalBloodRestore
+    blockedReagents: [Blood, Saline]
+  - type: BloodRecoveryModifier
+    satiationMultiplier: 1.5
+    fedBloodRefreshMultiplier: 2
   - type: DashAction
     actionProto: SCMActionKristallikDash
   - type: Bloodstream
@@ -69,7 +83,20 @@
   - type: Speech
     speechSounds: Lizard
     speechVerb: Reptilian
-    allowedEmotes: [ReptilianHiss]
+    allowedEmotes: [SCMKristallikWingFlap, SCMKristallikSqueal] # SCM
+  # SCM-start
+  - type: Tag
+    tags:
+    - ReptilianEmotes
+    - CanPilot
+    - FootstepSound
+    - DoorBumpOpener
+    - AnomalyHost
+    - Humanoid
+  - type: BodyEmotes
+    soundsId: ReptilianBodyEmotes
+    tailEmote: Thump
+  # SCM-end
   - type: Vocal
     sounds:
       Male: MaleReptilian
@@ -125,6 +152,12 @@
     prototype: SCMDragon
 
 # SCM-start
+- type: entity
+  id: SCMActionKristallikEatMouse
+  parent: ActionEatMouse
+  name: Eat mouse
+  description: Eat the mouse in your hand to satisfy your hunger.
+
 - type: entity
   id: SCMActionKristallikDash
   parent: ActionDashMoth

@@ -99,6 +99,56 @@ public sealed class ZLevelFlightTests
         return player;
     }
 
+    // SCM-start
+    [Test]
+    public async Task WingsMoveOutsidePlanet()
+    {
+        await using var pair = await PoolManager.GetServerClient(new PoolSettings { Connected = true, Dirty = true });
+        var server = pair.Server;
+        var client = pair.Client;
+        var map = await pair.CreateTestMap();
+        var player = await AttachViewer(pair, map.Grid, map.GridCoords.Position, "SCMMobKristallik");
+        var netPlayer = server.EntMan.GetNetEntity(player);
+        await server.WaitAssertion(() =>
+        {
+            server.EntMan.EnsureComponent<GravityComponent>(map.Grid).Enabled = true;
+            Assert.That(server.System<CEZFlightSystem>().TryActivateFlight(player), Is.True);
+        });
+        await pair.RunTicksSync(10);
+
+        void Move(BoundKeyState state)
+        {
+            var key = EngineKeyFunctions.MoveRight;
+            var id = client.ResolveDependency<IInputManager>().NetworkBindMap.KeyFunctionID(key);
+            var local = client.EntMan.GetEntity(netPlayer);
+            var message = new ClientFullInputCmdMessage(client.Timing.CurTick, client.Timing.TickFraction, id)
+            {
+                State = state,
+                Coordinates = client.EntMan.GetComponent<TransformComponent>(local).Coordinates,
+                Uid = local,
+            };
+            client.System<Robust.Client.GameObjects.InputSystem>().HandleInputCommand(client.Session!, key, message);
+        }
+
+        await client.WaitAssertion(() => Move(BoundKeyState.Down));
+        await pair.RunSeconds(1);
+        await client.WaitAssertion(() => Move(BoundKeyState.Up));
+        await server.WaitAssertion(() =>
+        {
+            var speed = server.EntMan.GetComponent<PhysicsComponent>(player).LinearVelocity.X;
+            var movement = server.EntMan.GetComponent<MovementSpeedModifierComponent>(player);
+            Assert.That(speed, Is.GreaterThan(1f),
+                $"Sprint {movement.WeightlessSprintSpeed}, acceleration {movement.WeightlessAcceleration}");
+            var wings = server.System<CEZFlightSystem>();
+            wings.DeactivateFlight(player);
+            Assert.That(movement.WeightlessAcceleration, Is.EqualTo(movement.BaseWeightlessAcceleration));
+            Assert.That(wings.TryActivateFlight(player), Is.True);
+            Assert.That(movement.WeightlessAcceleration, Is.GreaterThan(movement.BaseWeightlessAcceleration));
+        });
+        await pair.CleanReturnAsync();
+    }
+    // SCM-end
+
     [TestCase("MobMoth")]
     [TestCase("MobHarpy")]
     public async Task WingsPredictLiftAndRollBackAnUnconfirmedClimb(string prototype)

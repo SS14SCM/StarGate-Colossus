@@ -1,6 +1,7 @@
 using Content.Server._SCM.Traits; // SCM
 // SCM-start
 using Content.Server._SCM.Body;
+using Content.Shared.Nutrition.Components;
 using Content.Shared.Chemistry;
 using Content.Shared.Humanoid;
 // SCM-end
@@ -158,13 +159,35 @@ public sealed partial class BloodstreamSystem : EntitySystem
             if (!_solutionContainerSystem.ResolveSolution(uid, bloodstream.BloodSolutionName, ref bloodstream.BloodSolution, out var bloodSolution))
                 continue;
 
-            // Adds blood to their blood level if it is below the maximum; Blood regeneration. Must be alive.
+            // SCM-start
+            TryComp<BloodRecoveryModifierComponent>(uid, out var bloodRecovery);
             if (bloodSolution.Volume < bloodSolution.MaxVolume && !_mobStateSystem.IsDead(uid))
             {
-                TryModifyBloodLevel(uid, bloodstream.BloodRefreshAmount, bloodstream);
-            }
+                var refresh = bloodstream.BloodRefreshAmount;
+                if (bloodRecovery is { FedBloodRefreshMultiplier: not 1f }
+                    && TryComp<HungerComponent>(uid, out var hunger)
+                    && hunger.CurrentThreshold is HungerThreshold.Okay or HungerThreshold.Overfed
+                    && TryComp<ThirstComponent>(uid, out var thirst)
+                    && thirst.CurrentThirstThreshold is ThirstThreshold.Okay or ThirstThreshold.OverHydrated)
+                    refresh *= bloodRecovery.FedBloodRefreshMultiplier;
 
-            TryComp<BloodRecoveryModifierComponent>(uid, out var bloodRecovery); // SCM
+                if (TryComp<BluespaceDigestionComponent>(uid, out var digestion) && digestion.Remaining > TimeSpan.Zero)
+                {
+                    var step = bloodstream.UpdateInterval < digestion.Remaining ? bloodstream.UpdateInterval : digestion.Remaining;
+                    digestion.Remaining -= step;
+                    refresh += bloodSolution.MaxVolume * (float)(step / BluespaceDigestionComponent.Duration);
+                    refresh = FixedPoint2.Min(refresh, bloodSolution.AvailableVolume);
+                    if (refresh == bloodSolution.AvailableVolume)
+                        digestion.Remaining = TimeSpan.Zero;
+                }
+
+                TryModifyBloodLevel(uid, refresh, bloodstream);
+            }
+            else if (TryComp<BluespaceDigestionComponent>(uid, out var inactive))
+            {
+                inactive.Remaining = TimeSpan.Zero;
+            }
+            // SCM-end
 
             // Removes blood from the bloodstream based on bleed amount (bleed rate)
             // as well as stop their bleeding to a certain extent.

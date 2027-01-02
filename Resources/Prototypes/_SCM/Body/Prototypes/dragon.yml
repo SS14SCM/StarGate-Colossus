@@ -19,6 +19,7 @@
       - left arm
       - right leg
       - left leg
+      - tail # SCM
       - head
       organs:
         lungs: SCMOrganDragonLungs
@@ -26,7 +27,10 @@
         liver: SCMOrganDragonLiver
         heart: SCMOrganDragonHeart
         kidneys: SCMOrganDragonKidneys
-        tail: SCMOrganDragonTail
+    # SCM-start
+    tail:
+      part: SCMOrganDragonTail
+    # SCM-end
     right arm:
       part: SCMDragonRightArm
       connections:

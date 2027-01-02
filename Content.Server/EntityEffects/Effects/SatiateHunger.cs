@@ -1,6 +1,7 @@
 using Content.Server.Nutrition.Components;
 using Content.Shared.Chemistry.Reagent;
 using Content.Shared.EntityEffects;
+using Content.Server._SCM.Traits; // SCM
 using Content.Shared.Nutrition.Components;
 using Content.Shared.Nutrition.EntitySystems;
 using Robust.Shared.Prototypes;
@@ -27,14 +28,13 @@ namespace Content.Server.EntityEffects.Effects
             var entman = args.EntityManager;
             if (!entman.TryGetComponent(args.TargetEntity, out HungerComponent? hunger))
                 return;
-            if (args is EntityEffectReagentArgs reagentArgs)
-            {
-                entman.System<HungerSystem>().ModifyHunger(reagentArgs.TargetEntity, NutritionFactor * (float) reagentArgs.Quantity, hunger);
-            }
-            else
-            {
-                entman.System<HungerSystem>().ModifyHunger(args.TargetEntity, NutritionFactor, hunger);
-            }
+            // SCM-start
+            var amount = args is EntityEffectReagentArgs reagentArgs ? NutritionFactor * (float) reagentArgs.Quantity : NutritionFactor;
+            if (amount > 0 && entman.TryGetComponent<BloodRecoveryModifierComponent>(args.TargetEntity, out var modifier))
+                amount *= modifier.SatiationMultiplier;
+
+            entman.System<HungerSystem>().ModifyHunger(args.TargetEntity, amount, hunger);
+            // SCM-end
         }
 
         protected override string? ReagentEffectGuidebookText(IPrototypeManager prototype, IEntitySystemManager entSys)

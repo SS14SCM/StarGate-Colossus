@@ -2,8 +2,17 @@
   id: SCMOrganDragonHeart
   parent: OrganAnimalHeart
   name: crystal heart
-  description: A blue crystal that beats like a heart.
+  description: A beating blue crystal that grants fiery breath and processes up to four reagents at once.
   components:
+  # SCM-start
+  - type: Metabolizer
+    maxReagents: 4
+  - type: Organ
+    onAdd:
+    - type: ActionGun
+      action: ActionDragonsBreath
+      gunProto: DragonsBreathGun
+  # SCM-end
   - type: Sprite
     sprite: _SCM/Mobs/Animals/kristallik_body.rsi # SCM
     scale: 0.75, 0.75 # SCM
@@ -46,34 +55,27 @@
 
 # SCM-start
 - type: entity
-  id: SCMOrganDragonTail
-  parent: BaseAnimalOrgan
-  name: prehensile dragon tail
-  description: A flexible dragon tail that can drag objects while both hands are full.
-  components:
-  - type: Sprite
-    sprite: _SCM/Mobs/Animals/kristallik_body.rsi
-    layers:
-    - state: tail_smooth_primary
-    - state: tail_smooth_secondary
-  - type: Organ
-    slotId: tail
-  - type: SCMPrehensileTail
-
-- type: entity
   id: SCMOrganDragonBrain
   parent: OrganAnimalBrain
   name: dragon brain
 
 - type: entity
   id: SCMOrganDragonLungs
-  parent: OrganAnimalLungs
+  parent: OrganDragonLungs
   name: dragon lungs
+  components:
+  - type: Organ
+    onAdd:
+    - type: BreathingImmunity
 
 - type: entity
   id: SCMOrganDragonStomach
   parent: OrganAnimalStomach
   name: dragon stomach
+  components:
+  - type: Organ
+    onAdd:
+    - type: BluespaceDigestion
 
 - type: entity
   id: SCMOrganDragonLiver

@@ -76,7 +76,7 @@ public sealed partial class WaggingSystem : EntitySystem
         var hasTail = humanoid.MarkingSet.Markings.TryGetValue(MarkingCategories.Tail, out var markings) &&
                       markings.Count > 0;
 
-        if (!hasTail)
+        if (!hasTail || humanoid.PermanentlyHidden.Contains(HumanoidVisualLayers.Tail)) // SCM
         {
             _actions.RemoveAction(uid, component.ActionEntity);
             component.ActionEntity = null;
@@ -94,7 +94,7 @@ public sealed partial class WaggingSystem : EntitySystem
 
     public bool TryToggleWagging(EntityUid uid, WaggingComponent? wagging = null, HumanoidAppearanceComponent? humanoid = null)
     {
-        if (!Resolve(uid, ref wagging, ref humanoid))
+        if (!Resolve(uid, ref wagging, ref humanoid) || humanoid.PermanentlyHidden.Contains(HumanoidVisualLayers.Tail)) // SCM
             return false;
 
         if (!humanoid.MarkingSet.Markings.TryGetValue(MarkingCategories.Tail, out var markings))

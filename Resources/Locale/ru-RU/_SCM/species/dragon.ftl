@@ -1,5 +1,8 @@
 ﻿species-name-scm-dragon = Дракон
 
+ent-SCMActionKristallikEatMouse = Съесть мышь
+    .desc = Съешьте мышь в руке, чтобы утолить голод.
+
 ent-SCMActionKristallikDash = Рывок
     .desc = Взмахните крыльями, чтобы совершить рывок в выбранном направлении.
 

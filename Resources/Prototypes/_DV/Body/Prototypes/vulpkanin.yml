@@ -24,7 +24,12 @@
       - left arm
       - right leg
       - left leg
+      - tail # SCM
       - head # Shitmed Change
+    # SCM-start
+    tail:
+      part: SCMTailVulpkanin
+    # SCM-end
     right arm:
       part: RightArmVulpkanin
       connections:

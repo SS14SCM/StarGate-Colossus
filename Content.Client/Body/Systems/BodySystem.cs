@@ -56,7 +56,17 @@ public sealed partial class BodySystem : SharedBodySystem
         if (!TryComp(target, out SpriteComponent? sprite))
             return;
 
-        if (component.Color != null)
+        // SCM-start
+        if (component.Type == HumanoidVisualLayers.Tail && component.Markings.TryGetValue(HumanoidVisualLayers.Tail, out var tail)
+            && tail.Count > 0 && component.ID is { } id && Prototypes.TryIndex(id, out var layer) && layer.BaseSprite == null)
+        {
+            // The selected markings replace the item sprite and already carry their own colours.
+            _sprite.SetColor((target, sprite), Color.White);
+            for (var i = 0; i < sprite.LayerData.Count; i++)
+                _sprite.LayerSetVisible((target, sprite), i, false);
+        }
+        else if (component.Color != null)
+        // SCM-end
             _sprite.SetColor((target, sprite), component.Color.Value);
 
         foreach (var (visualLayer, markingList) in component.Markings)
