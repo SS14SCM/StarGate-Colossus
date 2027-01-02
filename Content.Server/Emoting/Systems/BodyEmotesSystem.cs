@@ -1,6 +1,8 @@
 using Content.Server.Chat.Systems;
 using Content.Server.Emoting.Components;
 using Content.Shared.Chat.Prototypes;
+using Content.Shared.Body.Part; // SCM
+using Content.Shared.Speech; // SCM
 using Content.Shared.Hands.Components;
 using Robust.Shared.Prototypes;
 
@@ -16,7 +18,31 @@ public sealed partial class BodyEmotesSystem : EntitySystem
         base.Initialize();
         SubscribeLocalEvent<BodyEmotesComponent, ComponentStartup>(OnStartup);
         SubscribeLocalEvent<BodyEmotesComponent, EmoteEvent>(OnEmote);
+        // SCM-start
+        SubscribeLocalEvent<BodyEmotesComponent, BodyPartAddedEvent>(OnPartAdded);
+        SubscribeLocalEvent<BodyEmotesComponent, BodyPartRemovedEvent>(OnPartRemoved);
+        // SCM-end
     }
+
+    // SCM-start
+    private void OnPartAdded(Entity<BodyEmotesComponent> ent, ref BodyPartAddedEvent args)
+    {
+        if (ent.Comp.TailEmote is not { } emote || args.Part.Comp.PartType != BodyPartType.Tail
+            || !TryComp<SpeechComponent>(ent, out var speech) || speech.AllowedEmotes.Contains(emote))
+            return;
+
+        speech.AllowedEmotes.Add(emote);
+        Dirty(ent, speech);
+    }
+
+    private void OnPartRemoved(Entity<BodyEmotesComponent> ent, ref BodyPartRemovedEvent args)
+    {
+        if (ent.Comp.TailEmote is { } emote && args.Part.Comp.PartType == BodyPartType.Tail
+            && !TerminatingOrDeleted(ent) && TryComp<SpeechComponent>(ent, out var speech)
+            && speech.AllowedEmotes.Remove(emote))
+            Dirty(ent, speech);
+    }
+    // SCM-end
 
     private void OnStartup(EntityUid uid, BodyEmotesComponent component, ComponentStartup args)
     {

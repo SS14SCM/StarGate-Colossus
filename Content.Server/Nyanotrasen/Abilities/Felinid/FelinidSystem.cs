@@ -1,3 +1,5 @@
+using Content.Server._SCM.Body; // SCM
+using Content.Shared.Tag; // SCM
 using Content.Shared.Actions;
 using Content.Shared.Actions.Events;
 using Content.Shared.Audio;
@@ -30,6 +32,7 @@ public sealed partial class FelinidSystem : EntitySystem
 {
 
     [Dependency] private SharedActionsSystem _actionsSystem = default!;
+    [Dependency] private TagSystem _tags = default!; // SCM
     [Dependency] private HungerSystem _hungerSystem = default!;
     [Dependency] private VomitSystem _vomitSystem = default!;
     [Dependency] private SharedSolutionContainerSystem _solutionSystem = default!;
@@ -44,9 +47,9 @@ public sealed partial class FelinidSystem : EntitySystem
         base.Initialize();
         SubscribeLocalEvent<FelinidComponent, ComponentInit>(OnInit);
         SubscribeLocalEvent<FelinidComponent, HairballActionEvent>(OnHairball);
-        SubscribeLocalEvent<FelinidComponent, EatMouseActionEvent>(OnEatMouse);
-        SubscribeLocalEvent<FelinidComponent, DidEquipHandEvent>(OnEquipped);
-        SubscribeLocalEvent<FelinidComponent, DidUnequipHandEvent>(OnUnequipped);
+        SubscribeLocalEvent<MouseEaterComponent, EatMouseActionEvent>(OnEatMouse); // SCM
+        SubscribeLocalEvent<MouseEaterComponent, DidEquipHandEvent>(OnEquipped); // SCM
+        SubscribeLocalEvent<MouseEaterComponent, DidUnequipHandEvent>(OnUnequipped); // SCM
         SubscribeLocalEvent<HairballComponent, ThrowDoHitEvent>(OnHairballHit);
         SubscribeLocalEvent<HairballComponent, GettingPickedUpAttemptEvent>(OnHairballPickupAttempt);
         SubscribeLocalEvent<HairballComponent, AttemptPacifiedThrowEvent>(OnHairballAttemptPacifiedThrow); // Frontier - Block hairball abuse
@@ -85,18 +88,19 @@ public sealed partial class FelinidSystem : EntitySystem
         _actionsSystem.AddAction(uid, ref component.HairballAction, component.HairballActionId);
     }
 
-    private void OnEquipped(EntityUid uid, FelinidComponent component, DidEquipHandEvent args)
+    private void OnEquipped(EntityUid uid, MouseEaterComponent component, DidEquipHandEvent args) // SCM
     {
-        if (!HasComp<FelinidFoodComponent>(args.Equipped))
+        if (!HasComp<FelinidFoodComponent>(args.Equipped)
+            || component.RequiredTag is { } tag && !_tags.HasTag(args.Equipped, tag)) // SCM
             return;
 
         component.EatActionTarget = args.Equipped;
 
-        //component.EatAction = Spawn("ActionEatMouse");
+        // SCM: The held prey grants the action until it leaves the hand.
         _actionsSystem.AddAction(uid, ref component.EatAction, component.EatActionId);
     }
 
-    private void OnUnequipped(EntityUid uid, FelinidComponent component, DidUnequipHandEvent args)
+    private void OnUnequipped(EntityUid uid, MouseEaterComponent component, DidUnequipHandEvent args) // SCM
     {
         if (args.Unequipped == component.EatActionTarget)
         {
@@ -123,7 +127,7 @@ public sealed partial class FelinidSystem : EntitySystem
         args.Handled = true;
     }
 
-    private void OnEatMouse(EntityUid uid, FelinidComponent component, EatMouseActionEvent args)
+    private void OnEatMouse(EntityUid uid, MouseEaterComponent component, EatMouseActionEvent args) // SCM
     {
         if (component.EatActionTarget == null)
             return;
@@ -145,12 +149,13 @@ public sealed partial class FelinidSystem : EntitySystem
             return;
         }
 
-        if (component.HairballAction != null)
-        {
-            _actionsSystem.SetCharges(component.HairballAction, 1); // You get the charge back and that's it. Tough.
-            _actionsSystem.SetEnabled(component.HairballAction, true);
-        }
         // SCM-start
+        if (TryComp<FelinidComponent>(uid, out var cat) && cat.HairballAction is { } hairball)
+        {
+            _actionsSystem.SetCharges(hairball, 1);
+            _actionsSystem.SetEnabled(hairball, true);
+        }
+        args.Handled = true;
         var target = component.EatActionTarget.Value;
         component.EatActionTarget = null;
         Del(target);

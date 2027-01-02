@@ -1,9 +1,5 @@
 using System.Numerics;
-// SCM-start
-using Content.Shared._SCM.Surgery;
-using Content.Shared.Body.Events;
-using Content.Shared.Humanoid;
-// SCM-end
+using Content.Shared._SCM.Surgery; // SCM
 using Content.Server.Inventory;
 using Content.Server.Stack;
 using Content.Server.Stunnable;
@@ -51,9 +47,6 @@ namespace Content.Server.Hands.Systems
         [Dependency] private ThrowingSystem _throwingSystem = default!;
         [Dependency] private SharedBodySystem _bodySystem = default!; // Shitmed Change
         [Dependency] private PredictedThrowSystem _predictedThrow = default!; // SCM
-        // SCM-start
-        [Dependency] private SharedHumanoidAppearanceSystem _appearance = default!;
-        // SCM-end
 
         public override void Initialize()
         {
@@ -64,10 +57,7 @@ namespace Content.Server.Hands.Systems
             SubscribeLocalEvent<HandsComponent, PullStartedMessage>(HandlePullStarted);
             SubscribeLocalEvent<HandsComponent, PullStoppedMessage>(HandlePullStopped);
 
-            // SCM-start
-            SubscribeLocalEvent<SCMPrehensileTailComponent, OrganAddedToBodyEvent>(OnTailAdded);
-            SubscribeLocalEvent<SCMPrehensileTailComponent, OrganRemovedFromBodyEvent>(OnTailRemoved);
-            // SCM-end
+            SubscribeLocalEvent<SCMPrehensileTailComponent, BodyPartComponentsModifyEvent>(OnTailChanged); // SCM
             SubscribeLocalEvent<HandsComponent, BodyPartAddedEvent>(HandleBodyPartAdded);
             SubscribeLocalEvent<HandsComponent, BodyPartRemovedEvent>(HandleBodyPartRemoved);
 
@@ -119,19 +109,10 @@ namespace Content.Server.Hands.Systems
 
         // Shitmed Change Start
         // SCM-start
-        private void OnTailAdded(Entity<SCMPrehensileTailComponent> ent, ref OrganAddedToBodyEvent args)
+        private void OnTailChanged(Entity<SCMPrehensileTailComponent> ent, ref BodyPartComponentsModifyEvent args)
         {
-            _appearance.SetLayerVisibility(args.Body, HumanoidVisualLayers.Tail, true);
-            _pullingSystem.SetNeedsHands(args.Body, false);
-        }
-
-        private void OnTailRemoved(Entity<SCMPrehensileTailComponent> ent, ref OrganRemovedFromBodyEvent args)
-        {
-            if (TerminatingOrDeleted(args.OldBody))
-                return;
-
-            _appearance.SetLayerVisibility(args.OldBody, HumanoidVisualLayers.Tail, false);
-            _pullingSystem.SetNeedsHands(args.OldBody, true);
+            if (!TerminatingOrDeleted(args.Body))
+                _pullingSystem.SetNeedsHands(args.Body, !args.Add);
         }
         // SCM-end
 

@@ -12,8 +12,7 @@
     - HeadSide
   - type: Carriable
   - type: Hunger
-  - type: Puller
-    needsHands: false
+  # SCM: Hands-free pulling is granted by the attached tail.
   - type: Thirst
   - type: Body
     prototype: Demon

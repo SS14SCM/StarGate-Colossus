@@ -1,0 +1,159 @@
+- type: entity
+  id: SCMTailShark
+  parent: PartShark
+  name: shark tail
+  components:
+  - type: SCMPrehensileTail
+  - type: BodyPart
+    partType: Tail
+  - type: Icon
+    sprite: _SCM/Mobs/Species/Shark/parts.rsi
+    state: tail_m
+  - type: Sprite
+    sprite: _SCM/Mobs/Species/Shark/parts.rsi
+    layers:
+    - state: tail_m
+
+- type: entity
+  id: SCMTailAriral
+  parent: PartAriralBase
+  name: ariral tail
+  components:
+  - type: BodyPart
+    partType: Tail
+  - type: Icon
+    sprite: _SCM/Mobs/Species/Ariral/tail_markings.rsi
+    state: tail
+  - type: Sprite
+    sprite: _SCM/Mobs/Species/Ariral/tail_markings.rsi
+    layers:
+    - state: tail
+
+- type: entity
+  id: SCMTailDemon
+  parent: PartDemon
+  name: demon tail
+  components:
+  - type: SCMPrehensileTail
+  - type: BodyPart
+    partType: Tail
+  - type: Icon
+    sprite: _Wega/Demon/Mobs/Customization/demon.rsi
+    state: tail
+  - type: Sprite
+    sprite: _Wega/Demon/Mobs/Customization/demon.rsi
+    layers:
+    - state: tail
+
+- type: entity
+  id: SCMTailReptilian
+  parent: PartReptilian
+  name: reptilian tail
+  components:
+  - type: SCMPrehensileTail
+  - type: BodyPart
+    partType: Tail
+  - type: Icon
+    sprite: Mobs/Customization/reptilian_parts.rsi
+    state: tail_smooth_primary
+  - type: Sprite
+    sprite: Mobs/Customization/reptilian_parts.rsi
+    layers:
+    - state: tail_smooth_primary
+    - state: tail_smooth_secondary
+
+- type: entity
+  id: SCMTailVulpkanin
+  parent: PartVulpkaninBase
+  name: vulpkanin tail
+  components:
+  - type: BodyPart
+    partType: Tail
+  - type: Icon
+    sprite: _DV/Mobs/Customization/Vulpkanin/tail_markings.rsi
+    state: vulp
+  - type: Sprite
+    sprite: _DV/Mobs/Customization/Vulpkanin/tail_markings.rsi
+    layers:
+    - state: vulp
+    - state: vulp-fade
+
+- type: entity
+  id: SCMTailAsakim
+  parent: PartAsakim
+  name: asakim tail
+  components:
+  - type: SCMPrehensileTail
+  - type: BodyPart
+    partType: Tail
+  - type: Icon
+    sprite: Mobs/Customization/reptilian_parts.rsi
+    state: tail_smooth_primary
+  - type: Sprite
+    sprite: Mobs/Customization/reptilian_parts.rsi
+    layers:
+    - state: tail_smooth_primary
+    - state: tail_smooth_secondary
+
+- type: entity
+  id: SCMTailProtogen
+  parent: PartProtogen
+  name: protogen tail
+  components:
+  - type: BodyPart
+    partType: Tail
+  - type: Icon
+    sprite: _Mono/Mobs/Customization/protogen_parts.rsi
+    state: tail_protogen
+  - type: Sprite
+    sprite: _Mono/Mobs/Customization/protogen_parts.rsi
+    layers:
+    - state: tail_protogen
+
+- type: entity
+  id: SCMTailHydrakin
+  parent: PartHydrakin
+  name: hydrakin tail
+  components:
+  - type: BodyPart
+    partType: Tail
+  - type: Icon
+    sprite: _Obelisk/Mobs/Customization/hydrakin_parts.rsi
+    state: tail_default
+  - type: Sprite
+    sprite: _Obelisk/Mobs/Customization/hydrakin_parts.rsi
+    layers:
+    - state: tail_default
+
+- type: entity
+  id: SCMTailAvali
+  parent: PartAvali
+  name: avali tail
+  components:
+  - type: BodyPart
+    partType: Tail
+  - type: Icon
+    sprite: _SCM/Mobs/Species/Avali/avali_tails.rsi
+    state: avali_default
+  - type: Sprite
+    sprite: _SCM/Mobs/Species/Avali/avali_tails.rsi
+    layers:
+    - state: avali_default
+
+- type: entity
+  id: SCMOrganDragonTail
+  parent: SCMDragonPart
+  name: prehensile dragon tail
+  description: A flexible dragon tail that can drag objects while both hands are full.
+  components:
+  - type: BodyPart
+    partType: Tail
+  - type: Icon
+    sprite: _SCM/Mobs/Animals/kristallik_body.rsi
+    state: tail_smooth_primary
+  - type: Sprite
+    sprite: _SCM/Mobs/Animals/kristallik_body.rsi
+    layers:
+    - state: tail_smooth_primary
+    - state: tail_smooth_secondary
+  - type: SCMPrehensileTail

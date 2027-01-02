@@ -17,6 +17,8 @@ public sealed partial class BodyEmotesComponent : Component
     [DataField("soundsId")]
     public ProtoId<EmoteSoundsPrototype>? SoundsId;
 
+    [DataField] public ProtoId<EmotePrototype>? TailEmote; // SCM
+
     /// <summary>
     ///     Loaded emote sounds prototype used for body emotes.
     /// </summary>

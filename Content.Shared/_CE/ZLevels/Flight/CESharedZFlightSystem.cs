@@ -6,6 +6,7 @@
 using Content.Shared._CE.ZLevels.Core.Components;
 using Content.Shared._CE.ZLevels.Core.EntitySystems;
 using Content.Shared._CE.ZLevels.Flight.Components;
+using Content.Shared._WG.Planets; // SCM
 using Content.Shared.Actions;
 using Content.Shared.Audio;
 using Content.Shared.Damage;
@@ -163,7 +164,20 @@ public abstract partial class CESharedZFlightSystem : EntitySystem
         if (!ent.Comp.Active)
             return;
 
-        var modifier = ent.Comp.FlightMoveSpeedModifier / GetMassFactor(ent);
+        // SCM-start
+        var mass = GetMassFactor(ent);
+        if (!HasComp<WGPlanetLayerComponent>(Transform(ent.Owner).MapUid))
+        {
+            // Acceleration already scales with wish speed. Apply the weight penalty only once.
+            args.WeightlessModifier /= MathF.Max(1f, mass);
+            const float wingResponse = 4f;
+            args.WeightlessAccelerationMod *= wingResponse;
+            args.ModifyFriction(wingResponse);
+            return;
+        }
+
+        var modifier = ent.Comp.FlightMoveSpeedModifier / mass;
+        // SCM-end
         args.WeightlessModifier *= modifier;
         args.WeightlessAccelerationMod *= modifier;
     }

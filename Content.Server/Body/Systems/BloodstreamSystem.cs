@@ -171,7 +171,21 @@ public sealed partial class BloodstreamSystem : EntitySystem
                     && thirst.CurrentThirstThreshold is ThirstThreshold.Okay or ThirstThreshold.OverHydrated)
                     refresh *= bloodRecovery.FedBloodRefreshMultiplier;
 
+                if (TryComp<BluespaceDigestionComponent>(uid, out var digestion) && digestion.Remaining > TimeSpan.Zero)
+                {
+                    var step = bloodstream.UpdateInterval < digestion.Remaining ? bloodstream.UpdateInterval : digestion.Remaining;
+                    digestion.Remaining -= step;
+                    refresh += bloodSolution.MaxVolume * (float)(step / BluespaceDigestionComponent.Duration);
+                    refresh = FixedPoint2.Min(refresh, bloodSolution.AvailableVolume);
+                    if (refresh == bloodSolution.AvailableVolume)
+                        digestion.Remaining = TimeSpan.Zero;
+                }
+
                 TryModifyBloodLevel(uid, refresh, bloodstream);
+            }
+            else if (TryComp<BluespaceDigestionComponent>(uid, out var inactive))
+            {
+                inactive.Remaining = TimeSpan.Zero;
             }
             // SCM-end
 

@@ -225,6 +225,21 @@ public sealed partial class SurgeryDollControl : Control
             }
         }
 
+        // SCM-start
+        // Keep the doll and its hit mask on the same frame without pausing the patient.
+        if (keyToPart.TryGetValue(HumanoidVisualLayers.Tail, out var tailOwner))
+        {
+            foreach (var (index, owner) in layerToPart)
+            {
+                if (owner.Part != tailOwner.Part)
+                    continue;
+
+                sprites.LayerSetAutoAnimated(sprite.AsNullable(), index, false);
+                sprites.LayerSetAnimationTime(sprite.AsNullable(), index, 0f);
+            }
+        }
+        // SCM-end
+
         var layers = new List<LayerSample>();
         var min = new Vector2(float.MaxValue, float.MaxValue);
         var max = new Vector2(float.MinValue, float.MinValue);

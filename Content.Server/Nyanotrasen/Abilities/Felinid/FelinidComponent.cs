@@ -21,13 +21,4 @@ public sealed partial class FelinidComponent : Component
 
     [DataField("hairballAction")]
     public EntityUid? HairballAction;
-
-    [DataField("eatActionId")]
-    public EntProtoId? EatActionId = "ActionEatMouse";
-
-    [DataField("eatAction")]
-    public EntityUid? EatAction;
-
-    [DataField("eatActionTarget")]
-    public EntityUid? EatActionTarget = null;
 }

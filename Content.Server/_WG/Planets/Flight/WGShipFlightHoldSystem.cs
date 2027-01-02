@@ -2,6 +2,7 @@ using Content.Server._CE.ZLevels.Core;
 using Content.Server._CE.ZLevels.Flight;
 using Content.Shared._CE.ZLevels.Core.Components;
 using Content.Shared._CE.ZLevels.Flight.Components;
+using Content.Shared.Movement.Systems; // SCM
 using Robust.Shared.Map.Components;
 
 namespace Content.Server._WG.Planets.Flight;
@@ -13,6 +14,7 @@ namespace Content.Server._WG.Planets.Flight;
 public sealed partial class WGShipFlightHoldSystem : EntitySystem
 {
     [Dependency] private CEZFlightSystem _flight = default!;
+    [Dependency] private MovementSpeedModifierSystem _movement = default!; // SCM
 
     public override void Initialize()
     {
@@ -25,7 +27,15 @@ public sealed partial class WGShipFlightHoldSystem : EntitySystem
 
     private void OnParentChanged(Entity<CEZFlyerComponent> ent, ref EntParentChangedMessage args)
     {
-        if (!ent.Comp.Active || args.OldParent is not { } old || !HasComp<MapGridComponent>(old)
+        // SCM-start
+        if (!ent.Comp.Active)
+            return;
+
+        if (args.OldMapId != args.Transform.MapUid)
+            _movement.RefreshWeightlessModifiers(ent.Owner);
+        // SCM-end
+
+        if (args.OldParent is not { } old || !HasComp<MapGridComponent>(old)
             || HasComp<MapComponent>(old) || !TryComp<CEZPhysicsComponent>(ent, out var zPhys))
             return;
 

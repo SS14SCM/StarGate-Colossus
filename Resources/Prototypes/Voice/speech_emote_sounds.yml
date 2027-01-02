@@ -98,6 +98,10 @@
       path: /Audio/Animals/lizard_happy.ogg
     ReptilianHiss: # Imp
       collection: ReptilianHiss # Imp
+    # SCM-start
+    SCMKristallikSqueal:
+      path: /Audio/_SCM/Voice/Kristallik/squeal.ogg
+    # SCM-end
     ReptilianSnicker: # Mono
       path: /Audio/_Mono/Voice/Reptilian/laugh_1.ogg  # Mono
     Honk:
@@ -128,6 +132,10 @@
       path: /Audio/Animals/lizard_happy.ogg
     ReptilianHiss: # Imp
       collection: ReptilianHiss # Imp
+    # SCM-start
+    SCMKristallikSqueal:
+      path: /Audio/_SCM/Voice/Kristallik/squeal.ogg
+    # SCM-end
     ReptilianSnicker: # Mono
       path: /Audio/_Mono/Voice/Reptilian/laugh_1.ogg  # Mono
     Honk:
@@ -585,6 +593,10 @@
 - type: emoteSounds
   id: ReptilianBodyEmotes
   sounds:
+    # SCM-start
+    SCMKristallikWingFlap:
+      collection: HydrakinFlap
+    # SCM-end
     Thump:
       path: /Audio/Voice/Reptilian/reptilian_tailthump.ogg
       params:

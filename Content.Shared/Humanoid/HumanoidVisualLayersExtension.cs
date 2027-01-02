@@ -59,6 +59,12 @@ namespace Content.Shared.Humanoid
                     yield return HumanoidVisualLayers.RLeg;
                     yield return HumanoidVisualLayers.RFoot;
                     break;
+                // SCM-start
+                case HumanoidVisualLayers.Tail:
+                    yield return HumanoidVisualLayers.Tail;
+                    yield return HumanoidVisualLayers.TailExtras;
+                    break;
+                // SCM-end
                 case HumanoidVisualLayers.Chest:
                     yield return HumanoidVisualLayers.Chest;
                     yield return HumanoidVisualLayers.Wings; // for IPC wings port from SimpleStation

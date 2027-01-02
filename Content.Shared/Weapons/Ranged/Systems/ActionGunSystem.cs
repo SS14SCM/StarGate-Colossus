@@ -28,6 +28,7 @@ public sealed partial class ActionGunSystem : EntitySystem
 
     private void OnShutdown(Entity<ActionGunComponent> ent, ref ComponentShutdown args)
     {
+        _actions.RemoveAction(ent.Comp.ActionEntity); // SCM
         if (ent.Comp.Gun is {} gun)
             QueueDel(gun);
     }

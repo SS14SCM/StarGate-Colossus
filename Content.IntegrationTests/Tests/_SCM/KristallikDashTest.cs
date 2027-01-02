@@ -1,6 +1,14 @@
 using System.Numerics;
 // SCM-start
 using Content.Server.Body.Systems;
+using Content.Shared.Actions.Events;
+using Content.Shared.Mobs.Systems;
+using Content.Server.Stack;
+using Content.Shared.Body.Systems;
+using Content.Shared.Hands.EntitySystems;
+using Content.Shared.Interaction.Events;
+using Content.Shared.Stacks;
+using System.Linq;
 using Content.Server.EntityEffects.Effects;
 using Content.Shared._CE.ZLevels.Flight.Components;
 using Content.Shared.Chemistry.Reagent;
@@ -22,6 +30,119 @@ namespace Content.IntegrationTests.Tests._SCM;
 public sealed class KristallikDashTest
 {
     // SCM-start
+    [TestCase("SCMMobKristallik", "SCMActionKristallikEatMouse")]
+    [TestCase("MobFelinid", "ActionEatMouse")]
+    [TestCase("MobTajaran", "ActionEatMouse")]
+    public async Task EatHeldLiveMouse(string prototype, string eatAction)
+    {
+        await using var pair = await PoolManager.GetServerClient();
+        var server = pair.Server;
+        var map = await pair.CreateTestMap();
+        await server.WaitAssertion(() =>
+        {
+            var em = server.EntMan;
+            var hands = server.System<SharedHandsSystem>();
+            var hunger = server.System<HungerSystem>();
+            var actions = server.System<SharedActionsSystem>();
+            var mob = em.SpawnAttachedTo(prototype, map.GridCoords);
+            var mouse = em.SpawnAttachedTo("MobMouse", map.GridCoords);
+            var stomach = em.GetComponent<HungerComponent>(mob);
+            hunger.SetHunger(mob, 50, stomach);
+            var before = hunger.GetHunger(stomach);
+            bool HasAction(string id) => actions.GetActions(mob)
+                .Any(a => em.GetComponent<MetaDataComponent>(a.Id).EntityPrototype?.ID == id);
+
+            Assert.That(HasAction("ActionHairball"), Is.EqualTo(prototype != "SCMMobKristallik"));
+            Assert.That(HasAction(eatAction), Is.False);
+            Assert.That(hands.TryPickupAnyHand(mob, mouse));
+            Assert.That(HasAction(eatAction));
+            Assert.That(hands.TryDrop(mob, mouse, checkActionBlocker: false));
+            Assert.That(HasAction(eatAction), Is.False);
+            Assert.That(hands.TryPickupAnyHand(mob, mouse));
+            Assert.That(server.System<MobStateSystem>().IsAlive(mouse));
+            var (id, action) = actions.GetActions(mob).Single(a => a.Comp is InstantActionComponent { Event: EatMouseActionEvent });
+            var eat = ((InstantActionComponent) action).Event!;
+            actions.PerformAction(mob, null, id, action, eat, server.Timing.CurTime);
+            Assert.That(eat.Handled);
+            Assert.That(em.Deleted(mouse));
+            Assert.That(HasAction(eatAction), Is.False);
+            Assert.That(hunger.GetHunger(stomach), Is.EqualTo(before + 50));
+        });
+        await pair.CleanReturnAsync();
+    }
+
+    [Test]
+    public async Task OreRecoveryFollowsTransplantedStomach()
+    {
+        await using var pair = await PoolManager.GetServerClient();
+        var server = pair.Server;
+        var map = await pair.CreateTestMap();
+        var em = server.EntMan;
+        var blood = server.System<BloodstreamSystem>();
+        var body = server.System<SharedBodySystem>();
+        EntityUid dragon = default, human = default, ore = default, stomach = default;
+        EntityUid Stomach(EntityUid mob) => body.GetPartOrgans(body.GetRootPartOrNull(mob)!.Value.Entity)
+            .Single(o => o.Component.SlotId == "stomach").Id;
+        void Eat(EntityUid user) => em.EventBus.RaiseLocalEvent(ore, new UseInHandEvent(user));
+        int Count() => em.GetComponent<StackComponent>(ore).Count;
+
+        await server.WaitAssertion(() =>
+        {
+            dragon = em.SpawnAttachedTo("SCMMobKristallik", map.GridCoords);
+            human = em.SpawnAttachedTo("MobHuman", map.GridCoords);
+            stomach = Stomach(dragon);
+            ore = em.SpawnAttachedTo("BluespaceOre1", map.GridCoords);
+            server.System<StackSystem>().SetCount(ore, 3);
+            Assert.That(server.System<SharedHandsSystem>().TryPickupAnyHand(dragon, ore));
+            blood.TryModifyBloodLevel(dragon, -100);
+            Eat(dragon);
+        });
+        await pair.RunSeconds(2);
+        await server.WaitAssertion(() => Assert.That(Count(), Is.EqualTo(3)));
+        await pair.RunSeconds(2);
+        await server.WaitAssertion(() =>
+        {
+            Assert.That(Count(), Is.EqualTo(2));
+            Assert.That(blood.GetBloodLevelPercentage(dragon), Is.LessThan(1f));
+            Eat(dragon);
+        });
+        // Sample before the third blood tick, whose phase differs between entities.
+        await pair.RunSeconds(4);
+        await server.WaitAssertion(() =>
+        {
+            Assert.That(Count(), Is.EqualTo(2));
+            Assert.That(blood.GetBloodLevelPercentage(dragon), Is.InRange(0.74f, 0.97f));
+        });
+        await pair.RunSeconds(10);
+        await server.WaitAssertion(() =>
+        {
+            Assert.That(blood.GetBloodLevelPercentage(dragon), Is.EqualTo(1f));
+            Eat(dragon);
+        });
+        await pair.RunSeconds(4);
+        await server.WaitAssertion(() =>
+        {
+            Assert.That(Count(), Is.EqualTo(2));
+            blood.TryModifyBloodLevel(dragon, -100);
+            Eat(dragon);
+            Assert.That(body.RemoveOrgan(stomach));
+            Assert.That(body.RemoveOrgan(Stomach(human)));
+            Assert.That(body.TryInsertTorsoOrgan(human, stomach));
+            var single = em.SpawnAttachedTo("BluespaceOre1", map.GridCoords);
+            Assert.That(server.System<SharedHandsSystem>().TryPickupAnyHand(human, single));
+            blood.TryModifyBloodLevel(human, -100);
+            em.EventBus.RaiseLocalEvent(single, new UseInHandEvent(human));
+        });
+        await pair.RunSeconds(17);
+        await server.WaitAssertion(() =>
+        {
+            Assert.That(Count(), Is.EqualTo(2));
+            Assert.That(blood.GetBloodLevelPercentage(dragon), Is.LessThan(0.74f));
+            Assert.That(blood.GetBloodLevelPercentage(human), Is.EqualTo(1f));
+        });
+        await pair.CleanReturnAsync();
+    }
+
     [Test]
     public async Task BloodRecoveryRequiresFoodAndWaterForBonus()
     {

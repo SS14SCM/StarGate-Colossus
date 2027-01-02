@@ -1,4 +1,8 @@
 using Content.Server.Body.Components;
+// SCM-start
+using Content.Server.Wagging;
+using Content.Shared.Wagging;
+// SCM-end
 using Content.Server.Ghost;
 using Content.Server.Humanoid;
 using Content.Shared._Shitmed.Body.Part;
@@ -23,6 +27,7 @@ namespace Content.Server.Body.Systems;
 
 public sealed partial class BodySystem : SharedBodySystem // Shitmed change: made partial
 {
+    [Dependency] private WaggingSystem _wagging = default!; // SCM
     [Dependency] private GhostSystem _ghostSystem = default!;
     [Dependency] private IGameTiming _gameTiming = default!;
     [Dependency] private HumanoidAppearanceSystem _humanoidSystem = default!;
@@ -77,6 +82,14 @@ public sealed partial class BodySystem : SharedBodySystem // Shitmed change: mad
         if (layer != null)
         {
             _humanoidSystem.SetLayerVisibility(bodyEnt.Owner, layer.Value, true, null);
+            // SCM-start
+            if (layer == HumanoidVisualLayers.Tail)
+            {
+                _humanoidSystem.SetLayerVisibility(bodyEnt.Owner, HumanoidVisualLayers.TailExtras, true, null);
+                if (TryComp<WaggingComponent>(bodyEnt, out var wagging) && wagging.ActionEntity == null)
+                    _wagging.UpdateWaggingAction(bodyEnt, wagging);
+            }
+            // SCM-end
         }
     }
 
@@ -85,6 +98,13 @@ public sealed partial class BodySystem : SharedBodySystem // Shitmed change: mad
         Entity<BodyPartComponent> partEnt,
         string slotId)
     {
+        // SCM-start
+        // Restore the resting marking before the body transfers markings to the severed tail.
+        WaggingComponent? wagging = null;
+        if (partEnt.Comp.PartType == BodyPartType.Tail && !TerminatingOrDeleted(bodyEnt)
+            && TryComp(bodyEnt, out wagging) && wagging.Wagging)
+            _wagging.TryToggleWagging(bodyEnt, wagging);
+        // SCM-end
         base.RemovePart(bodyEnt, partEnt, slotId);
 
         if (!TryComp<HumanoidAppearanceComponent>(bodyEnt, out var humanoid))
@@ -97,6 +117,10 @@ public sealed partial class BodySystem : SharedBodySystem // Shitmed change: mad
 
         var layers = HumanoidVisualLayersExtension.Sublayers(layer.Value);
         _humanoidSystem.SetLayersVisibility((bodyEnt, humanoid), layers, visible: false);
+        // SCM-start
+        if (wagging != null)
+            _wagging.UpdateWaggingAction(bodyEnt, wagging, humanoid);
+        // SCM-end
         _appearance.SetData(bodyEnt, layer, true); // Shitmed Change
     }
 

@@ -18,6 +18,7 @@
       - left arm
       - right leg
       - left leg
+      - tail # SCM
       - head # Shitmed
       organs:
         heart: OrganProtogenHeart
@@ -25,6 +26,10 @@
         stomach: OrganProtogenStomach
         liver: OrganProtogenLiver
         kidneys: OrganProtogenKidneys
+    # SCM-start
+    tail:
+      part: SCMTailProtogen
+    # SCM-end
     right arm:
       part: RightArmProtogen
       connections:

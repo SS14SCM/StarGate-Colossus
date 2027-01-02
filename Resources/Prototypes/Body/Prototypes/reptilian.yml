@@ -24,7 +24,12 @@
       - left arm
       - right leg
       - left leg
+      - tail # SCM
       - head # Shitmed
+    # SCM-start
+    tail:
+      part: SCMTailReptilian
+    # SCM-end
     right arm:
       part: RightArmReptilian
       connections:

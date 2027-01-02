@@ -88,7 +88,7 @@ public partial class SharedBodySystem
         {
             var category = MarkingCategoriesConversion.FromHumanoidVisualLayers(layer);
             if (bodyAppearance.MarkingSet.Markings.TryGetValue(category, out var markingList))
-                markingsByLayer[layer] = markingList.Select(m => new Marking(m.MarkingId, m.MarkingColors.ToList())).ToList();
+                markingsByLayer[layer] = markingList.Select(m => new Marking(m)).ToList();
         }
 
         component.Markings = markingsByLayer;
@@ -184,7 +184,16 @@ public partial class SharedBodySystem
             EnsureComp<BodyPartAppearanceComponent>(args.Part);
 
         if (TryComp<BodyPartAppearanceComponent>(args.Part, out var partAppearance))
+        {
+            // SCM-start
+            if (args.Part.Comp.PartType == BodyPartType.Tail && args.Part.Comp.BaseLayerId == null && _net.IsServer)
+            {
+                InitializePartAppearance(partAppearance, args.Part.Comp, bodyAppearance, HumanoidVisualLayers.Tail);
+                Dirty(args.Part, partAppearance);
+            }
+            // SCM-end
             RemoveAppearance(uid, partAppearance, args.Part);
+        }
     }
 
     protected void UpdateAppearance(EntityUid target,
@@ -212,6 +221,14 @@ public partial class SharedBodySystem
                 if (HasMarkingVariant(bodyAppearance, marking.MarkingId)) // SCM
                     continue;
 
+                // SCM-start
+                if (component.Type == HumanoidVisualLayers.Tail)
+                {
+                    bodyAppearance.MarkingSet.AddBack(MarkingCategoriesConversion.FromHumanoidVisualLayers(visualLayer),
+                        new Marking(marking) { Forced = true });
+                    continue;
+                }
+                // SCM-end
                 _humanoid.AddMarking(target, marking.MarkingId, marking.MarkingColors, true, true, bodyAppearance);
             }
         }

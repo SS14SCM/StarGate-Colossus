@@ -1,4 +1,5 @@
 using Content.Server._SCM.Body; // SCM
+using Content.Shared._SCM.Body; // SCM
 using Content.Server.Body.Components;
 using Content.Server.Body.Systems;
 using Content.Shared.Chemistry.EntitySystems;
@@ -48,6 +49,7 @@ namespace Content.Server.Nutrition.EntitySystems;
 public sealed partial class FoodSystem : EntitySystem
 {
     [Dependency] private BodySystem _body = default!;
+    [Dependency] private BloodstreamSystem _blood = default!; // SCM
     [Dependency] private FlavorProfileSystem _flavorProfile = default!;
     [Dependency] private ISharedAdminLogManager _adminLogger = default!;
     [Dependency] private InventorySystem _inventory = default!;
@@ -74,12 +76,78 @@ public sealed partial class FoodSystem : EntitySystem
 
         // TODO add InteractNoHandEvent for entities like mice.
         // run after openable for wrapped/peelable foods
-        SubscribeLocalEvent<FoodComponent, UseInHandEvent>(OnUseFoodInHand, after: new[] { typeof(OpenableSystem), typeof(ServerInventorySystem) });
+        // SCM-start
+        var useAfter = new[] { typeof(OpenableSystem), typeof(ServerInventorySystem) };
+        SubscribeLocalEvent<FoodComponent, UseInHandEvent>(OnUseFoodInHand, after: useAfter);
         SubscribeLocalEvent<FoodComponent, AfterInteractEvent>(OnFeedFood);
+        SubscribeLocalEvent<EdibleBluespaceOreComponent, UseInHandEvent>(OnUseOre, after: useAfter);
+        SubscribeLocalEvent<EdibleBluespaceOreComponent, AfterInteractEvent>(OnInteractOre);
+        SubscribeLocalEvent<BluespaceDigestionComponent, EatBluespaceOreEvent>(OnEatOre);
+        // SCM-end
         SubscribeLocalEvent<FoodComponent, GetVerbsEvent<AlternativeVerb>>(AddEatVerb);
         SubscribeLocalEvent<FoodComponent, ConsumeDoAfterEvent>(OnDoAfter);
         SubscribeLocalEvent<InventoryComponent, IngestionAttemptEvent>(OnInventoryIngestAttempt);
     }
+
+    // SCM-start
+    private void OnUseOre(Entity<EdibleBluespaceOreComponent> ore, ref UseInHandEvent args)
+    {
+        if (!args.Handled)
+            args.Handled = TryEatOre(args.User, ore);
+    }
+
+    private void OnInteractOre(Entity<EdibleBluespaceOreComponent> ore, ref AfterInteractEvent args)
+    {
+        if (!args.Handled && args.CanReach && args.Target == args.User)
+            args.Handled = TryEatOre(args.User, ore);
+    }
+
+    private bool TryEatOre(EntityUid user, EntityUid ore)
+    {
+        if (!TryComp<BluespaceDigestionComponent>(user, out var digestion) || !_hands.IsHolding(user, ore))
+            return false;
+
+        if (!CanDigestOre(user, digestion))
+            return true;
+
+        _doAfter.TryStartDoAfter(new DoAfterArgs(EntityManager, user, TimeSpan.FromSeconds(3),
+            new EatBluespaceOreEvent(), user, target: user, used: ore)
+        {
+            NeedHand = true,
+            // Blood loss itself can deal damage while the user is chewing.
+            BreakOnDamage = false,
+            MultiplyDelay = false,
+        });
+        return true;
+    }
+
+    private bool CanDigestOre(EntityUid user, BluespaceDigestionComponent digestion)
+    {
+        if (!_mobState.IsAlive(user) || !HasComp<BloodstreamComponent>(user) || IsMouthBlocked(user, user))
+            return false;
+
+        if (digestion.Remaining > TimeSpan.Zero)
+            _popup.PopupEntity(Loc.GetString("scm-ore-digesting"), user, user);
+        else if (_blood.GetBloodLevelPercentage(user) >= 1f)
+            _popup.PopupEntity(Loc.GetString("scm-ore-blood-full"), user, user);
+        else
+            return true;
+
+        return false;
+    }
+
+    private void OnEatOre(Entity<BluespaceDigestionComponent> eater, ref EatBluespaceOreEvent args)
+    {
+        if (args.Cancelled || args.Handled || args.Used is not { } ore
+            || !HasComp<EdibleBluespaceOreComponent>(ore) || !_hands.IsHolding(args.User, ore)
+            || !CanDigestOre(args.User, eater.Comp) || !_stack.Use(ore, 1))
+            return;
+
+        args.Handled = true;
+        eater.Comp.Remaining = BluespaceDigestionComponent.Duration;
+        _popup.PopupEntity(Loc.GetString("scm-ore-eaten"), args.User, args.User);
+    }
+    // SCM-end
 
     /// <summary>
     /// Eat item

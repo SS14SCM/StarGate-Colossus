@@ -23,7 +23,12 @@
       - left arm
       - right leg
       - left leg
+      - tail # SCM
       - head # Shitmed
+    # SCM-start
+    tail:
+      part: SCMTailAsakim
+    # SCM-end
     right arm:
       part: RightArmAsakim
       connections:
