@@ -3,6 +3,14 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using Content.Client.Guidebook.Controls;
+// SCM-start
+using Content.Server.Kitchen.Components;
+using Content.Server.Kitchen.EntitySystems;
+using Content.Server.Power.Components;
+using Content.Shared.Kitchen.Components;
+using Content.Shared.Power.EntitySystems;
+using Robust.Shared.Containers;
+// SCM-end
 using Content.Shared.Kitchen;
 using Content.Shared.Chemistry.Reaction;
 using Robust.Client.UserInterface;
@@ -97,6 +105,56 @@ public sealed class NativeFoodGuideTests
         });
         await pair.CleanReturnAsync();
     }
+
+    // SCM-start
+    [Test]
+    public async Task MixedGameMeatPieConsumesOnlyOrdinaryMeatAndGame()
+    {
+        await using var pair = await PoolManager.GetServerClient();
+        var server = pair.Server;
+        var entities = server.EntMan;
+        var map = await pair.CreateTestMap();
+        var oven = EntityUid.Invalid;
+        var bear = EntityUid.Invalid;
+        var ingredients = new List<EntityUid>();
+        await server.WaitAssertion(() =>
+        {
+            oven = entities.SpawnAttachedTo("KitchenElectricRange", map.GridCoords);
+            server.System<SharedPowerReceiverSystem>().SetNeedsPower(oven, false);
+        });
+        await server.WaitRunTicks(pair.SecondsToTicks(1));
+        await server.WaitAssertion(() =>
+        {
+            Assert.That(entities.GetComponent<ApcPowerReceiverComponent>(oven).Powered, Is.True);
+            var storage = entities.GetComponent<MicrowaveComponent>(oven).Storage;
+            EntityUid Insert(string id)
+            {
+                var item = entities.SpawnAttachedTo(id, map.GridCoords);
+                Assert.That(server.System<SharedContainerSystem>().Insert(item, storage), Is.True, id);
+                return item;
+            }
+
+            bear = Insert("FoodMeatBear");
+            foreach (var id in new[] { "FoodMeat", "SCMFoodMeatGame", "SCMFoodMeatGame", "FoodDoughPie", "FoodPlateTin" })
+                ingredients.Add(Insert(id));
+            var microwave = entities.GetComponent<MicrowaveComponent>(oven);
+            microwave.CurrentCookTimerTime = 15;
+            server.System<MicrowaveSystem>().Wzhzhzh(oven, microwave, null);
+            var active = entities.GetComponent<ActiveMicrowaveComponent>(oven);
+            Assert.That(active.PortionedRecipe.Item1?.ID, Is.EqualTo("RecipeMeatPie"));
+            Assert.That(active.PortionedRecipe.Item2, Is.EqualTo(1));
+            active.CookTimeRemaining = 0;
+        });
+        await server.WaitRunTicks(2);
+        await server.WaitAssertion(() =>
+        {
+            foreach (var item in ingredients)
+                Assert.That(entities.EntityExists(item), Is.False);
+            Assert.That(entities.EntityExists(bear), Is.True);
+        });
+        await pair.CleanReturnAsync();
+    }
+    // SCM-end
 
     [Test]
     public async Task RecipesUseTheExistingFoodGroups()

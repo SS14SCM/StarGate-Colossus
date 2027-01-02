@@ -1,4 +1,3 @@
-using System.Linq;
 using System.Threading.Tasks;
 using Content.Server.Chat.Managers;
 using Content.Shared.CCVar;
@@ -7,6 +6,7 @@ using Discord.WebSocket;
 using Robust.Shared.Asynchronous;
 using Robust.Shared.Configuration;
 using Robust.Shared.Network;
+using Robust.Shared.Utility; // SCM
 
 namespace Content.Server.Discord.DiscordLink;
 
@@ -25,8 +25,16 @@ public sealed partial class DiscordChatLink : IPostInjectInit
     private ulong? _ahelpChannelId;
     private ulong? _deadChatChannelId;
 
-    // Track ahelp threads for each user
-    private readonly Dictionary<NetUserId, ulong> _ahelpThreads = new();
+    // SCM-start
+    // Access the active round's threads only on the game thread.
+    private readonly Dictionary<NetUserId, AhelpThread> _ahelpThreads = new();
+
+    private sealed class AhelpThread
+    {
+        public ulong? Id;
+        public Task Tail = Task.CompletedTask;
+    }
+    // SCM-end
 
     public void Initialize()
     {
@@ -41,6 +49,7 @@ public sealed partial class DiscordChatLink : IPostInjectInit
     public void Shutdown()
     {
         _discordLink.OnMessageReceived -= OnMessageReceived;
+        ResetAhelpThreads(); // SCM
 
         _configurationManager.UnsubValueChanged(CCVars.OocDiscordChannelId, OnOocChannelIdChanged);
         _configurationManager.UnsubValueChanged(CCVars.AdminChatDiscordChannelId, OnAdminChannelIdChanged);
@@ -72,13 +81,12 @@ public sealed partial class DiscordChatLink : IPostInjectInit
 
     private void OnAhelpChannelIdChanged(string channelId)
     {
-        if (string.IsNullOrEmpty(channelId))
-        {
-            _ahelpChannelId = null;
-            return;
-        }
-
-        _ahelpChannelId = ulong.Parse(channelId);
+        // SCM-start
+        ulong? next = string.IsNullOrEmpty(channelId) ? null : ulong.Parse(channelId);
+        if (next != _ahelpChannelId)
+            ResetAhelpThreads();
+        _ahelpChannelId = next;
+        // SCM-end
     }
 
     private void OnDeadChatChannelIdChanged(string channelId)
@@ -147,35 +155,45 @@ public sealed partial class DiscordChatLink : IPostInjectInit
                 _taskManager.RunOnMainThread(() => _chatManager.SendHookDead(displayName, contents));
             });
         }
-        else if (_ahelpThreads.ContainsValue(message.Channel.Id))
+        // SCM-start
+        else if (message.Channel is SocketThreadChannel thread && thread.ParentChannel?.Id == _ahelpChannelId)
         {
-            // Find the user ID for this thread
-            var userId = _ahelpThreads.FirstOrDefault(x => x.Value == message.Channel.Id).Key;
-            if (userId != default)
-            {
-                // Check for "ao:" prefix to determine if message should be admin-only
-                var adminOnly = false;
-                var processedContents = contents;
-                
-                if (contents.StartsWith("ao:", StringComparison.OrdinalIgnoreCase))
-                {
-                    adminOnly = true;
-                    processedContents = contents[3..].TrimStart(); // Remove "ao:" prefix and trim whitespace
-                }
-
-                // Get Discord user info for better formatting
-                _ = Task.Run(async () =>
-                {
-                    var (displayName, roleTitle, roleColor) = await _discordLink.GetDiscordUserInfoAsync(message.Author.Id);
-
-                    // Format the author name with role and color
-                    var formattedAuthor = FormatDiscordAuthor(displayName, roleTitle, roleColor);
-
-                    _taskManager.RunOnMainThread(() => _chatManager.SendHookAhelp(userId, formattedAuthor, processedContents, adminOnly));
-                });
-            }
+            _taskManager.RunOnMainThread(() => _ = RelayAhelpReply(thread.Id, message.Author.Id, contents));
         }
     }
+
+    private async Task RelayAhelpReply(ulong threadId, ulong authorId, string contents)
+    {
+        if (FindAhelpUser(threadId) is not { } userId)
+            return;
+
+        try
+        {
+            var (displayName, roleTitle, roleColor) = await _discordLink.GetDiscordUserInfoAsync(authorId);
+            if (FindAhelpUser(threadId) != userId)
+                return;
+
+            var adminOnly = contents.StartsWith("ao:", StringComparison.OrdinalIgnoreCase);
+            var text = adminOnly ? contents[3..].TrimStart() : contents;
+            _chatManager.SendHookAhelp(userId, FormatDiscordAuthor(displayName, roleTitle, roleColor), text, adminOnly);
+        }
+        catch (Exception e)
+        {
+            _sawmill.Error($"AHelp Discord reply failed ({e.GetType().Name}).");
+        }
+    }
+
+    internal NetUserId? FindAhelpUser(ulong threadId)
+    {
+        foreach (var (user, thread) in _ahelpThreads)
+        {
+            if (thread.Id == threadId)
+                return user;
+        }
+
+        return null;
+    }
+    // SCM-end
 
     public async void SendMessage(string message, string author, ChatChannel channel)
     {
@@ -207,43 +225,53 @@ public sealed partial class DiscordChatLink : IPostInjectInit
         }
     }
 
+    // SCM-start
     /// <summary>
     /// Sends an ahelp message to Discord, creating a thread if necessary.
     /// </summary>
-    public async void SendAhelpMessage(NetUserId userId, string playerName, string author, string message, bool adminOnly = false, int? roundId = null, string? characterName = null)
+    public Task SendAhelpMessage(NetUserId userId, string playerName, string author, string message, bool adminOnly = false, int? roundId = null, string? characterName = null)
     {
-        if (_ahelpChannelId == null)
-        {
-            // Configuration not set up. Ignore.
-            return;
-        }
+        if (_ahelpChannelId is not { } channel)
+            return Task.CompletedTask;
 
+        var prefix = adminOnly ? "(Admin Only) " : "";
+        var text = $"{prefix}`{author}`: {message}";
+        return SendToAhelpThread(userId,
+            () => _discordLink.CreateAhelpThreadAsync(channel, userId, playerName, text, roundId, characterName),
+            id => _discordLink.SendThreadMessageAsync(id, text));
+    }
+
+    internal async Task SendToAhelpThread(NetUserId userId, Func<Task<ulong?>> create, Func<ulong, Task> send)
+    {
+        var thread = _ahelpThreads.GetOrNew(userId);
+
+        // Queue before the first await so only one post can create the player's thread.
+        var previous = thread.Tail;
+        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        thread.Tail = done.Task;
         try
         {
-            // Format the message with admin-only indicator if needed
-            var adminOnlyPrefix = adminOnly ? "(Admin Only) " : "";
-            var formattedMessage = $"{adminOnlyPrefix}`{author}`: {message}";
+            await previous;
+            if (!_ahelpThreads.TryGetValue(userId, out var current) || current != thread)
+                return;
 
-            // Check if we already have a thread for this user
-            if (!_ahelpThreads.TryGetValue(userId, out var threadId))
-            {
-                // Create a new thread for this ahelp
-                var newThreadId = await _discordLink.CreateAhelpThreadAsync(_ahelpChannelId.Value, userId, playerName, formattedMessage, roundId, characterName);
-                if (newThreadId.HasValue)
-                {
-                    _ahelpThreads[userId] = newThreadId.Value;
-                }
-                return; // Initial message already sent when creating thread
-            }
-
-            // Send message to existing thread
-            await _discordLink.SendThreadMessageAsync(threadId, formattedMessage);
+            if (thread.Id is { } id)
+                await send(id);
+            else
+                thread.Id = await create(); // The first message is part of the forum post.
         }
-        catch (Exception e)
+        finally
         {
-            _sawmill.Error($"Error while sending ahelp Discord message: {e}");
+            done.SetResult();
         }
     }
+
+    internal void ResetAhelpThreads()
+    {
+        // Pending operations keep their old objects and cannot reconnect them to the new round.
+        _ahelpThreads.Clear();
+    }
+    // SCM-end
 
     /// <summary>
     /// Closes an ahelp thread for a user.

@@ -61,6 +61,12 @@ public sealed partial class ExplosiveComponent : Component
     [DataField]
     public float TotalIntensity = 10;
 
+    // SCM-start
+    /// <summary>Use the projectile's local impact animation instead of an additional explosion visual.</summary>
+    [DataField]
+    public bool UseImpactEffect;
+    // SCM-end
+
     /// <summary>
     ///     Factor used to scale the explosion intensity when calculating tile break chances. Allows for stronger
     ///     explosives that don't space tiles, without having to create a new explosion-type prototype.

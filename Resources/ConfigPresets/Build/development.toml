@@ -11,8 +11,13 @@ quick_lottery = true
 [gateway]
 generator_enabled = false
 
+# SCM-start
+[atmos]
+space_wind = false
+
 [movement]
-mob_pushing = true
+mob_pushing = false
+# SCM-end
 
 [physics]
 # Makes mapping annoying
@@ -39,7 +44,7 @@ see_own_notes = true
 [mono]
 company_whitelist = false
 
-# SCM: in development builds only Verda is a world, the other planets are decorations
+# SCM: only Verda has a surface. Other planets can still host expeditions.
 [scm]
 planet_verda = true
 planet_networks = false

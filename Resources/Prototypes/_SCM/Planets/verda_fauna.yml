@@ -1,0 +1,119 @@
+# Regional encounters adapted from WolfGate's Planets/Life/verda_mobs.yml.
+# Every roll yields the actual animals, so the population manager can count the whole group.
+
+- type: entityTable
+  id: WGFaunaVerdaDeerHerd
+  table: !type:AllSelector
+    children:
+    - !type:GroupSelector
+      children:
+      - id: WGMobVerdaDeer
+        weight: 9
+      - id: WGMobVerdaDeerCharger
+        weight: 1
+    - !type:GroupSelector
+      rolls: !type:RangeNumberSelector
+        range: 1, 2
+      children:
+      - id: WGMobVerdaDoe
+        weight: 9
+      - id: WGMobVerdaDeerCharger
+        weight: 1
+
+- type: entityTable
+  id: WGFaunaVerdaMeadow
+  table: !type:GroupSelector
+    children:
+    - !type:NestedSelector
+      tableId: WGFaunaVerdaDeerHerd
+      weight: 4
+    - id: WGGameBadger
+      weight: 1
+    - id: WGGameSaigaBuck
+      weight: 1
+    - id: SCMVerdaFox
+      weight: 3
+    - id: SCMVerdaLizard
+      weight: 2
+
+- type: entityTable
+  id: WGFaunaVerdaWoods
+  table: !type:GroupSelector
+    children:
+    - !type:NestedSelector
+      tableId: WGFaunaVerdaDeerHerd
+      weight: 4
+    - id: WGGameRaccoon
+      weight: 2
+    - id: WGGameBadger
+      weight: 2
+    - id: WGGameBobcat
+      weight: 1
+    - id: WGGameDirebear
+      weight: 0.3
+    - id: SCMVerdaFox
+      weight: 4
+    - id: SCMVerdaLizard
+      weight: 1
+
+- type: entityTable
+  id: WGFaunaVerdaBees
+  table:
+    id: SCMVerdaBee
+    rolls: !type:RangeNumberSelector
+      range: 2, 3
+
+- type: entityTable
+  id: WGFaunaVerdaGrass
+  table:
+    id: SCMVerdaSnake
+
+- type: entityTable
+  id: WGFaunaVerdaShore
+  table: !type:GroupSelector
+    children:
+    - id: WGGameMossback
+      weight: 2
+    - id: WGGameRaccoon
+      weight: 1
+    - id: SCMVerdaFrog
+      weight: 5
+      rolls: !type:RangeNumberSelector
+        range: 1, 2
+    - id: SCMVerdaCrab
+      weight: 3
+
+- type: entityTable
+  id: WGFaunaVerdaScar
+  table: !type:GroupSelector
+    children:
+    - id: WGMobVerdaDeerTwoHeaded
+      weight: 3
+    - id: WGMobVerdaScarRat
+      weight: 4
+      rolls: !type:RangeNumberSelector
+        range: 2, 3
+    - id: SCMVerdaLizard
+      weight: 2
+    - id: SCMVerdaSnake
+      weight: 1
+
+- type: entityTable
+  id: WGFaunaVerdaRatKing
+  table: !type:AllSelector
+    children:
+    - id: WGMobVerdaRatKing
+    - id: WGMobVerdaScarRat
+      rolls: !type:ConstantNumberSelector
+        value: 3
+
+- type: entityTable
+  id: WGFaunaVerdaSnow
+  table: !type:GroupSelector
+    children:
+    - id: SCMVerdaSnowDoe
+      weight: 9
+      rolls: !type:RangeNumberSelector
+        range: 1, 2
+    - id: WGMobVerdaFrostBear
+      weight: 1

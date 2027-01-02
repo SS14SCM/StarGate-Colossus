@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using System.Threading; // SCM
 using System.Threading.Tasks;
 using Content.Server.Administration.Managers;
 using Content.Server.Afk;
@@ -66,7 +67,11 @@ namespace Content.Server.Administration.Systems
 
         private readonly Dictionary<NetUserId, DiscordRelayInteraction> _relayMessages = new();
 
-        private Dictionary<NetUserId, string> _oldMessageIds = new();
+        private readonly Dictionary<NetUserId, string> _oldMessageIds = new(); // SCM
+        // SCM-start
+        private CancellationTokenSource _roundLifetime = new();
+        private CancellationTokenSource _webhookLifetime = new();
+        // SCM-end
         private readonly Dictionary<NetUserId, Queue<DiscordRelayedData>> _messageQueues = new();
         private readonly HashSet<NetUserId> _processingChannels = new();
         private readonly Dictionary<NetUserId, (TimeSpan Timestamp, bool Typing)> _typingUpdateTimestamps = new();
@@ -97,6 +102,7 @@ namespace Content.Server.Administration.Systems
         public override void Initialize()
         {
             base.Initialize();
+            _sawmill = IoCManager.Resolve<ILogManager>().GetSawmill("AHELP"); // SCM
 
             Subs.CVar(_config, CCVars.DiscordOnCallWebhook, OnCallChanged, true);
 
@@ -105,7 +111,6 @@ namespace Content.Server.Administration.Systems
             Subs.CVar(_config, CCVars.DiscordAHelpAvatar, OnAvatarChanged, true);
             Subs.CVar(_config, CVars.GameHostName, OnServerNameChanged, true);
             Subs.CVar(_config, CCVars.AdminAhelpOverrideClientName, OnOverrideChanged, true);
-            _sawmill = IoCManager.Resolve<ILogManager>().GetSawmill("AHELP");
 
             var defaultParams = new AHelpMessageParams(
                 string.Empty,
@@ -118,12 +123,12 @@ namespace Content.Server.Administration.Systems
             _maxAdditionalChars = GenerateAHelpMessage(defaultParams).Message.Length;
             _playerManager.PlayerStatusChanged += OnPlayerStatusChanged;
 
-            SubscribeLocalEvent<GameRunLevelChangedEvent>(OnGameRunLevelChanged);
             SubscribeNetworkEvent<BwoinkClientTypingUpdated>(OnClientTypingUpdated);
             // SCM-start
             _adminManager.OnPermsChanged += OnAdminPermsChanged;
             SubscribeLocalEvent<RoundRestartCleanupEvent>(_ =>
             {
+                ResetRoundRelay();
                 _activeConversations.Clear();
                 _history.Clear();
                 _historyChars = 0;
@@ -141,6 +146,11 @@ namespace Content.Server.Administration.Systems
         // SCM-start
         public override void Shutdown()
         {
+            _webhookLifetime.Cancel();
+            _webhookLifetime.Dispose();
+            _roundLifetime.Cancel();
+            _roundLifetime.Dispose();
+            _httpClient.Dispose();
             _adminManager.OnPermsChanged -= OnAdminPermsChanged;
             _playerManager.PlayerStatusChanged -= OnPlayerStatusChanged;
             base.Shutdown();
@@ -174,29 +184,22 @@ namespace Content.Server.Administration.Systems
 
         private async void OnCallChanged(string url)
         {
+            // SCM-start
             _onCallUrl = url;
-
-            if (url == string.Empty)
+            _onCallData = null;
+            if (string.IsNullOrEmpty(url))
                 return;
 
-            var match = DiscordRegex().Match(url);
-
-            if (!match.Success)
+            if (!DiscordRegex().IsMatch(url))
             {
                 Log.Error("On call URL does not appear to be valid.");
                 return;
             }
 
-            if (match.Groups.Count <= 2)
-            {
-                Log.Error("Could not get webhook ID or token for on call URL.");
-                return;
-            }
-
-            var webhookId = match.Groups[1].Value;
-            var webhookToken = match.Groups[2].Value;
-
-            _onCallData = await GetWebhookData(url);
+            var data = await GetWebhookData(url);
+            if (url == _onCallUrl)
+                _onCallData = data;
+            // SCM-end
         }
 
         private void PlayerRateLimitedAction(ICommonSession obj)
@@ -226,8 +229,12 @@ namespace Content.Server.Administration.Systems
                     }
                 }
 
-                // Check if the user has been banned
+                // SCM-start
+                var round = _roundLifetime.Token;
                 var ban = await _dbManager.GetServerBanAsync(null, e.Session.UserId, null, null);
+                if (round.IsCancellationRequested)
+                    return;
+                // SCM-end
                 if (ban != null)
                 {
                     var banMessage = Loc.GetString("bwoink-system-player-banned", ("banReason", ban.Reason));
@@ -319,15 +326,6 @@ namespace Content.Server.Administration.Systems
             // Enqueue the message for Discord relay
             if (_webhookUrl != string.Empty)
             {
-                // if (!_messageQueues.ContainsKey(session.UserId))
-                //     _messageQueues[session.UserId] = new Queue<string>();
-                //
-                // var escapedText = FormattedMessage.EscapeText(message);
-                // messageParams.Message = escapedText;
-                //
-                // var discordMessage = GenerateAHelpMessage(messageParams);
-                // _messageQueues[session.UserId].Enqueue(discordMessage);
-
                 var queue = _messageQueues.GetOrNew(session.UserId);
                 var escapedText = FormattedMessage.EscapeText(message);
                 messageParams.Message = escapedText;
@@ -336,51 +334,60 @@ namespace Content.Server.Administration.Systems
             }
 
             // Send to Discord chat link (thread-based integration)
-            SendAhelpToChatLink(session.UserId, "System", $"{session.Name} {message}", true); // SCM
+            _ = SendAhelpToChatLink(session.UserId, "System", $"{session.Name} {message}", true); // SCM
         }
 
         // SCM-start: no Task.Run, minds and _ahelpThreads must only be touched on the main thread
-        private async void SendAhelpToChatLink(NetUserId userId, string author, string text, bool adminOnly)
+        private async Task SendAhelpToChatLink(NetUserId userId, string author, string text, bool adminOnly)
         {
+            var round = _roundLifetime.Token;
             try
             {
                 var roundId = _gameTicker.RoundId;
                 var characterName = _minds.GetCharacterName(userId);
-                var lookup = await _playerLocator.LookupIdAsync(userId);
+                var lookup = await _playerLocator.LookupIdAsync(userId, round);
+                if (round.IsCancellationRequested)
+                    return;
+
                 var playerName = lookup?.Username ?? "Unknown";
-                _discordChatLink.SendAhelpMessage(userId, playerName, author, text, adminOnly, roundId, characterName);
+                await _discordChatLink.SendAhelpMessage(userId, playerName, author, text, adminOnly, roundId, characterName);
+            }
+            catch (OperationCanceledException) when (round.IsCancellationRequested)
+            {
             }
             catch (Exception e)
             {
-                _sawmill.Error($"Error while relaying ahelp to Discord chat link: {e}");
+                _sawmill.Error($"Error while relaying ahelp to Discord chat link: {e.GetType().Name}");
             }
         }
-        // SCM-end
 
-        private void OnGameRunLevelChanged(GameRunLevelChangedEvent args)
+        // Reset on actual round cleanup, including a restart while already in the lobby.
+        internal void ResetRoundRelay()
         {
-            // Don't make a new embed if we
-            // 1. were in the lobby just now, and
-            // 2. are not entering the lobby or directly into a new round.
-            if (args.Old is GameRunLevel.PreRoundLobby ||
-                args.New is not (GameRunLevel.PreRoundLobby or GameRunLevel.InRound))
-            {
-                return;
-            }
-
-            // Store the Discord message IDs of the previous round
-            _oldMessageIds = new Dictionary<NetUserId, string>();
+            _roundLifetime.Cancel();
+            _roundLifetime.Dispose();
+            _roundLifetime = new CancellationTokenSource();
+            _discordChatLink.ResetAhelpThreads();
+            _oldMessageIds.Clear();
             foreach (var (user, interaction) in _relayMessages)
             {
-                var id = interaction.Id;
-                if (id == null)
-                    return;
-
-                _oldMessageIds[user] = id;
+                if (interaction.Id is { } id)
+                    _oldMessageIds[user] = id;
             }
 
-            _relayMessages.Clear();
+            ResetWebhook();
         }
+
+        private void ResetWebhook()
+        {
+            _webhookLifetime.Cancel();
+            _webhookLifetime.Dispose();
+            _webhookLifetime = new CancellationTokenSource();
+            _relayMessages.Clear();
+            _messageQueues.Clear();
+            _processingChannels.Clear();
+        }
+        // SCM-end
 
         private void OnClientTypingUpdated(BwoinkClientTypingUpdated msg, EntitySessionEventArgs args)
         {
@@ -417,48 +424,44 @@ namespace Content.Server.Administration.Systems
 
         private async void OnWebhookChanged(string url)
         {
-            _webhookUrl = url;
+            // SCM-start
+            if (string.IsNullOrWhiteSpace(url))
+                url = string.Empty;
 
-            RaiseNetworkEvent(new BwoinkDiscordRelayUpdated(!string.IsNullOrWhiteSpace(url)));
+            if (url != _webhookUrl)
+            {
+                ResetWebhook();
+                _oldMessageIds.Clear();
+                _webhookData = null;
+                _webhookUrl = url;
+            }
 
+            RaiseNetworkEvent(new BwoinkDiscordRelayUpdated(url != string.Empty));
             if (url == string.Empty)
                 return;
 
-            // Basic sanity check and capturing webhook ID and token
-            var match = DiscordRegex().Match(url);
-
-            if (!match.Success)
-            {
-                // TODO: Ideally, CVar validation during setting should be better integrated
-                Log.Warning("Webhook URL does not appear to be valid. Using anyways...");
-                _webhookData = await GetWebhookData(url); // Frontier - Support for Custom URLS, we still want to see if theres Webhook data available // SCM
-                return;
-            }
-
-            if (match.Groups.Count <= 2)
-            {
-                Log.Error("Could not get webhook ID or token.");
-                return;
-            }
-
-            // Fire and forget
-            _webhookData = await GetWebhookData(url); // Frontier - Support for Custom URLS // SCM
+            // Frontier also supports custom relay URLs.
+            var data = await GetWebhookData(url);
+            if (url == _webhookUrl)
+                _webhookData = data;
         }
 
         private async Task<WebhookData?> GetWebhookData(string url)
         {
-            var response = await _httpClient.GetAsync(url);
-
-            var content = await response.Content.ReadAsStringAsync();
-            if (!response.IsSuccessStatusCode)
+            try
             {
-                _sawmill.Log(LogLevel.Error,
-                    $"Webhook returned bad status code when trying to get webhook data (perhaps the webhook URL is invalid?): {response.StatusCode}\nResponse: {content}");
+                using var response = await _httpClient.GetAsync(url);
+                response.EnsureSuccessStatusCode();
+                return JsonSerializer.Deserialize<WebhookData>(await response.Content.ReadAsStringAsync());
+            }
+            catch (Exception e)
+            {
+                // A custom endpoint may not serve Discord metadata. Keep message delivery available.
+                _sawmill.Warning($"AHelp webhook metadata unavailable ({e.GetType().Name}).");
                 return null;
             }
-
-            return JsonSerializer.Deserialize<WebhookData>(content);
         }
+        // SCM-end
 
         private void OnFooterIconChanged(string url)
         {
@@ -470,25 +473,53 @@ namespace Content.Server.Administration.Systems
             _avatarUrl = url;
         }
 
-        private async void ProcessQueue(NetUserId userId, Queue<DiscordRelayedData> messages)
+        // SCM-start
+        private async Task ProcessQueue(NetUserId userId, Queue<DiscordRelayedData> messages, CancellationToken lifetime)
+        {
+            try
+            {
+                await SendBatch(userId, messages, lifetime);
+            }
+            catch (OperationCanceledException) when (lifetime.IsCancellationRequested)
+            {
+                // A new round or webhook now owns this channel.
+            }
+            catch (Exception e)
+            {
+                // An interrupted PATCH may already have reached Discord. Don't overwrite it with an older copy.
+                if (!lifetime.IsCancellationRequested)
+                {
+                    _relayMessages.Remove(userId);
+                    _sawmill.Error($"AHelp webhook failed ({e.GetType().Name}).");
+                }
+            }
+            finally
+            {
+                if (!lifetime.IsCancellationRequested)
+                    _processingChannels.Remove(userId);
+            }
+        }
+
+        private async Task SendBatch(NetUserId userId, Queue<DiscordRelayedData> messages, CancellationToken lifetime)
         {
             // Whether an embed already exists for this player
-            var exists = _relayMessages.TryGetValue(userId, out var existingEmbed);
+            _relayMessages.TryGetValue(userId, out var previous);
+            var existingEmbed = previous is null ? null : previous with { };
 
             // Whether the message will become too long after adding these new messages
-            var tooLong = exists && messages.Sum(msg => Math.Min(msg.Message.Length, MessageLengthCap) + "\n".Length)
-                    + existingEmbed?.Description.Length > DescriptionMax;
+            var tooLong = existingEmbed != null && existingEmbed.Description.Length +
+                messages.Sum(msg => Math.Min(msg.Message.Length, MessageLengthCap) + 1) +
+                (existingEmbed.LastRunLevel != _gameTicker.RunLevel ? 64 : 0) > DescriptionMax;
 
             // If there is no existing embed, or it is getting too long, we create a new embed
-            if (!exists || tooLong)
+            if (existingEmbed == null || tooLong)
             {
-                var lookup = await _playerLocator.LookupIdAsync(userId);
+                var lookup = await _playerLocator.LookupIdAsync(userId, lifetime);
+                lifetime.ThrowIfCancellationRequested();
 
                 if (lookup == null)
                 {
-                    _sawmill.Log(LogLevel.Error,
-                        $"Unable to find player for NetUserId {userId} when sending discord webhook.");
-                    _relayMessages.Remove(userId);
+                    _sawmill.Error("AHelp webhook could not resolve the player.");
                     return;
                 }
 
@@ -518,12 +549,11 @@ namespace Content.Server.Administration.Systems
                     Username = lookup.Username,
                     LastRunLevel = _gameTicker.RunLevel,
                 };
-
-                _relayMessages[userId] = existingEmbed;
             }
+            // SCM-end
 
             // Previous message was in another RunLevel, so show that in the embed
-            if (existingEmbed!.LastRunLevel != _gameTicker.RunLevel)
+            if (existingEmbed.LastRunLevel != _gameTicker.RunLevel) // SCM
             {
                 existingEmbed.Description += _gameTicker.RunLevel switch
                 {
@@ -561,55 +591,23 @@ namespace Content.Server.Administration.Systems
                 userId.UserId, // Frontier, this is used to identify the players in the webhook
                 existingEmbed.CharacterName);
 
-            // If there is no existing embed, create a new one
-            // Otherwise patch (edit) it
-            if (existingEmbed.Id == null)
+            // SCM-start
+            var confirmedId = await SendWebhook(_webhookUrl, existingEmbed.Id, payload, lifetime);
+            lifetime.ThrowIfCancellationRequested();
+            if (confirmedId == null)
             {
-                var request = await _httpClient.PostAsync($"{_webhookUrl}?wait=true",
-                    new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json"));
-
-                var content = await request.Content.ReadAsStringAsync();
-                if (!request.IsSuccessStatusCode)
-                {
-                    _sawmill.Log(LogLevel.Error,
-                        $"Discord returned bad status code when posting message (perhaps the message is too long?): {request.StatusCode}\nResponse: {content}");
-                    _relayMessages.Remove(userId);
-                    return;
-                }
-
-                var id = JsonNode.Parse(content)?["id"];
-                if (id == null)
-                {
-                    _sawmill.Log(LogLevel.Error,
-                        $"Could not find id in json-content returned from discord webhook: {content}");
-                    _relayMessages.Remove(userId);
-                    return;
-                }
-
-                existingEmbed.Id = id.ToString();
-            }
-            else
-            {
-                var request = await _httpClient.PatchAsync($"{_webhookUrl}/messages/{existingEmbed.Id}",
-                    new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json"));
-
-                if (!request.IsSuccessStatusCode)
-                {
-                    var content = await request.Content.ReadAsStringAsync();
-                    _sawmill.Log(LogLevel.Error,
-                        $"Discord returned bad status code when patching message (perhaps the message is too long?): {request.StatusCode}\nResponse: {content}");
-                    _relayMessages.Remove(userId);
-                    return;
-                }
+                _relayMessages.Remove(userId);
+                return;
             }
 
+            // Only confirmed messages can be edited or linked from the next round.
+            existingEmbed.Id = confirmedId;
             _relayMessages[userId] = existingEmbed;
+            if (discordMention.Receivers)
+                existingEmbed.OnCall = false;
 
-            // Actually do the on call relay last, we just need to grab it before we dequeue every message above.
-            if (onCallRelay &&
-                _onCallData != null)
+            if (onCallRelay && _onCallData != null)
             {
-                existingEmbed.OnCall = true;
                 var roleMention = _config.GetCVar(CCVars.DiscordAhelpMention);
 
                 if (!string.IsNullOrEmpty(roleMention))
@@ -627,23 +625,57 @@ namespace Content.Server.Administration.Systems
 
                     payload = GeneratePayload(message.ToString(), existingEmbed.Username, userId, existingEmbed.CharacterName);
 
-                    var request = await _httpClient.PostAsync($"{_onCallUrl}?wait=true",
-                        new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json"));
-
-                    var content = await request.Content.ReadAsStringAsync();
-                    if (!request.IsSuccessStatusCode)
+                    try
                     {
-                        _sawmill.Log(LogLevel.Error, $"Discord returned bad status code when posting relay message (perhaps the message is too long?): {request.StatusCode}\nResponse: {content}");
+                        existingEmbed.OnCall = await SendWebhook(_onCallUrl, null, payload, lifetime) != null;
+                    }
+                    catch (Exception e) when (!lifetime.IsCancellationRequested)
+                    {
+                        _sawmill.Error($"AHelp on-call notification failed ({e.GetType().Name}).");
                     }
                 }
             }
-            else
-            {
-                existingEmbed.OnCall = false;
-            }
-
-            _processingChannels.Remove(userId);
         }
+
+        private async Task<string?> SendWebhook(string url, string? id, WebhookPayload payload, CancellationToken lifetime)
+        {
+            var json = JsonSerializer.Serialize(payload);
+            for (var attempt = 0; ; attempt++)
+            {
+                using var body = new StringContent(json, Encoding.UTF8, "application/json");
+                using var response = id == null
+                    ? await _httpClient.PostAsync($"{url}?wait=true", body, lifetime)
+                    : await _httpClient.PatchAsync($"{url}/messages/{id}", body, lifetime);
+                lifetime.ThrowIfCancellationRequested();
+
+                if (response.IsSuccessStatusCode)
+                {
+                    if (id != null)
+                        return id;
+
+                    var content = await response.Content.ReadAsStringAsync(lifetime);
+                    var createdId = JsonNode.Parse(content)?["id"]?.ToString();
+                    if (!string.IsNullOrWhiteSpace(createdId))
+                        return createdId;
+
+                    _sawmill.Error("AHelp webhook response did not contain a message ID.");
+                    return null;
+                }
+
+                // Retry a rejected POST only on rate limiting. A 5xx or timeout may have created it.
+                var retryable = (int) response.StatusCode == 429 || (id != null && (int) response.StatusCode >= 500);
+                var retry = response.Headers.RetryAfter;
+                var delay = retry?.Delta ?? retry?.Date - DateTimeOffset.UtcNow ?? TimeSpan.FromSeconds(attempt + 1);
+                if (!retryable || attempt >= 2 || delay > TimeSpan.FromSeconds(30))
+                {
+                    _sawmill.Error($"AHelp webhook returned HTTP {(int) response.StatusCode}.");
+                    return null;
+                }
+
+                await Task.Delay(delay > TimeSpan.Zero ? delay : TimeSpan.Zero, lifetime);
+            }
+        }
+        // SCM-end
 
         private WebhookPayload GeneratePayload(string messages, string username, Guid userId, string? characterName = null) // Frontier: added Guid
         {
@@ -693,20 +725,35 @@ namespace Content.Server.Administration.Systems
         {
             base.Update(frameTime);
 
+            // SCM-start
+            if (_messageQueues.Count == 0)
+                return;
+
             foreach (var userId in _messageQueues.Keys.ToArray())
             {
-                if (_processingChannels.Contains(userId))
+                if (!_processingChannels.Add(userId))
                     continue;
 
+                // Leave excess messages in order for the next update. Reserve space for the previous embed link.
                 var queue = _messageQueues[userId];
-                _messageQueues.Remove(userId);
+                var batch = new Queue<DiscordRelayedData>();
+                var available = DescriptionMax - 256;
+                while (queue.TryPeek(out var message))
+                {
+                    var size = Math.Min(message.Message.Length, MessageLengthCap) + 1;
+                    if (size > available)
+                        break;
+
+                    available -= size;
+                    batch.Enqueue(queue.Dequeue());
+                }
+
                 if (queue.Count == 0)
-                    continue;
+                    _messageQueues.Remove(userId);
 
-                _processingChannels.Add(userId);
-
-                ProcessQueue(userId, queue);
+                _ = ProcessQueue(userId, batch, _webhookLifetime.Token);
             }
+            // SCM-end
         }
 
         // Frontier: webhook text messages
@@ -886,9 +933,6 @@ namespace Content.Server.Administration.Systems
             var sendsWebhook = _webhookUrl != string.Empty;
             if (sendsWebhook && sendWebhook)
             {
-                if (!_messageQueues.ContainsKey(msg.UserId))
-                    _messageQueues[msg.UserId] = new Queue<DiscordRelayedData>();
-
                 var str = message.Text;
                 var unameLength = senderName.Length;
 
@@ -909,13 +953,13 @@ namespace Content.Server.Administration.Systems
                     adminOnly: message.AdminOnly,
                     noReceivers: nonAfkAdmins.Count == 0
                 );
-                _messageQueues[msg.UserId].Enqueue(GenerateAHelpMessage(messageParams));
+                _messageQueues.GetOrNew(msg.UserId).Enqueue(GenerateAHelpMessage(messageParams)); // SCM
             }
 
             // Send to Discord chat link (thread-based integration)
             if (sendWebhook && !fromWebhook)
             {
-                SendAhelpToChatLink(message.UserId, senderName, message.Text, message.AdminOnly); // SCM
+                _ = SendAhelpToChatLink(message.UserId, senderName, message.Text, message.AdminOnly); // SCM
             }
 
             if (admins.Count != 0 || sendsWebhook)
@@ -998,7 +1042,7 @@ namespace Content.Server.Administration.Systems
         /// <summary>
         ///  Class specifically for holding information regarding existing Discord embeds
         /// </summary>
-        private sealed class DiscordRelayInteraction
+        private sealed record DiscordRelayInteraction // SCM
         {
             public string? Id;
 

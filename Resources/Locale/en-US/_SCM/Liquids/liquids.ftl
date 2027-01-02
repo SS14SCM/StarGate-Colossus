@@ -43,6 +43,19 @@ wg-liquids-rise-help = Swim up { $depth } m to the surface. Look for open water 
 wg-liquids-under-land = Rock overhead. Swim out from under the island to surface.
 wg-liquids-shelter = Neris island refuge
 wg-liquids-pontoon = Tern pontoon
+wg-liquids-cove = Divers' Cove
+wg-liquids-signal = Last Signal Island
+wg-liquids-cove-log = waterlogged dive journal
+wg-liquids-cove-log-content =
+    The launch went missing in the trench. The station on the next island recorded its last transmission just before the storm tore the antenna off.
+
+    From the tent, travel { $range } m on a bearing of { $bearing }° clockwise from north. Take a mask and a tank. The water drops off past the reef.
+wg-liquids-signal-note = radio operator's note
+wg-liquids-signal-note-content =
+    We saved the last packet from the launch. Once the mast comes online, its coordinates will appear on the map. The launch lies at a depth of 8 m.
+
+    Patch the mast with five steel sheets. Tighten the mounts with a screwdriver and weld the seam.
+    Replace the broken low-voltage cable by the generator. Fill the generator with welding fuel and start it.
 wg-liquids-wreck = Sunken survey launch
 wg-liquids-dive-log = Pontoon dive log
 wg-liquids-dive-log-content =

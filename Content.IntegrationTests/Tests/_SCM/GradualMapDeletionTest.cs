@@ -73,6 +73,55 @@ public sealed class GradualMapDeletionTest
         });
         await pair.CleanReturnAsync();
     }
+
+    [Test]
+    public async Task TransferredPlayerAndPartiallyDismantledGridSurviveDeletion()
+    {
+        await using var pair = await PoolManager.GetServerClient(new PoolSettings { Connected = true, Dirty = true });
+        var server = pair.Server;
+        var entities = server.EntMan;
+        var source = await pair.CreateTestMap();
+        var destination = await pair.CreateTestMap();
+        var grid = source.Grid.Owner;
+        var children = new List<EntityUid>();
+        EntityUid body = default;
+
+        await server.WaitAssertion(() =>
+        {
+            server.CfgMan.SetCVar(PerformanceCVars.MapDeletionBudgetMs, 4f);
+            body = entities.SpawnAttachedTo("MobHuman", source.GridCoords);
+            server.PlayerMan.SetAttachedEntity(pair.Player!, body);
+            for (var i = 0; i < 32; i++)
+                children.Add(entities.SpawnAttachedTo(null, new EntityCoordinates(grid, 0.5f, 0.5f)));
+
+            // Limit processing to one entry per tick so the grid can move mid-deletion.
+            server.System<GradualMapDeletionSystem>().QueueDelete(source.MapUid, TimeSpan.Zero, deferUntilNextTick: true);
+            server.System<SharedTransformSystem>().SetCoordinates(body, destination.GridCoords);
+        });
+
+        await pair.RunTicksSync(8);
+        await server.WaitAssertion(() =>
+        {
+            Assert.That(pair.Player!.AttachedEntity, Is.EqualTo(body));
+            Assert.That(children.Count(entities.EntityExists), Is.InRange(1, children.Count - 1));
+            children.RemoveAll(uid => !entities.EntityExists(uid));
+            var transform = server.System<SharedTransformSystem>();
+            transform.SetCoordinates(children[0], destination.GridCoords);
+            transform.SetCoordinates(grid, new EntityCoordinates(destination.MapUid, 20, 20));
+        });
+
+        await pair.RunTicksSync(64);
+        await server.WaitAssertion(() =>
+        {
+            Assert.That(entities.EntityExists(source.MapUid), Is.False);
+            Assert.That(pair.Player!.AttachedEntity, Is.EqualTo(body));
+            Assert.That(entities.GetComponent<TransformComponent>(grid).MapUid, Is.EqualTo(destination.MapUid));
+            Assert.That(children.All(entities.EntityExists));
+            server.PlayerMan.SetAttachedEntity(pair.Player!, null);
+            server.CfgMan.SetCVar(PerformanceCVars.MapDeletionBudgetMs, PerformanceCVars.MapDeletionBudgetMs.DefaultValue);
+        });
+        await pair.CleanReturnAsync();
+    }
     // SCM-end
 
     [Test]

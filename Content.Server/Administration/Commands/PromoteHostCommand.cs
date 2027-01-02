@@ -14,6 +14,14 @@ namespace Content.Server.Administration.Commands
 
         public void Execute(IConsoleShell shell, string argStr, string[] args)
         {
+            // SCM-start
+            if (shell.Player != null || !shell.IsLocal)
+            {
+                shell.WriteError("Only the server console can grant temporary HOST permissions.");
+                return;
+            }
+            // SCM-end
+
             if (args.Length != 1)
             {
                 shell.WriteLine("Expected exactly one argument.");

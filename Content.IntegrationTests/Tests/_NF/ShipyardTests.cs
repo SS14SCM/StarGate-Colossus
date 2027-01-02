@@ -1,6 +1,12 @@
 using System.Linq;
 // SCM-start
+using Content.Server._NF.Bank;
+using Content.Server._NF.SectorServices;
 using Content.Server._SCM.Economy;
+using Content.Server.Shuttles.Systems;
+using Content.Shared._Lua.Shipyard.BUIStates;
+using Content.Shared._Mono.CCVar;
+using Content.Shared.Cargo.Components;
 using Content.Server.Station.Systems;
 using Content.Shared._Mono.ShipRepair.Components;
 using Content.Shared._Mono.Ships.Components;
@@ -73,6 +79,7 @@ public sealed class ShipyardTest
                 var station = em.Spawn(null, MapCoordinates.Nullspace);
                 em.EnsureComponent<StationDataComponent>(station);
                 server.System<StationSystem>().AddGridToStation(station, grid);
+                em.EnsureComponent<StationSectorServiceHostComponent>(station);
                 var power = server.System<SharedPowerReceiverSystem>();
                 var dock = em.SpawnAttachedTo("AirlockShuttle", new EntityCoordinates(grid, 0.5f, 0.5f));
                 power.SetNeedsPower(dock, false);
@@ -158,8 +165,46 @@ public sealed class ShipyardTest
                 Assert.That(snapshot.Chunks.Values, Does.Contain(prepared));
                 Assert.That(cash.GetCash(console), Is.EqualTo(funds - price));
                 Assert.That(maps.GetAllMapIds(), Is.EquivalentTo(initialMaps));
+
+                // Refused payment must leave the entire sale retryable, including the original docking.
+                void Sell() => ui.RaiseUiMessage(console, key, new ShipyardConsoleSellMessage
+                    { Actor = actor, UiKey = key, Entity = em.GetNetEntity(console) });
+
+                var bank = server.System<BankSystem>();
+                var docks = server.System<DockingSystem>();
+                var station = server.System<StationSystem>().GetOwningStation(ship)!.Value;
+                var cargo = em.SpawnAttachedTo(null, em.GetComponent<TransformComponent>(docks.GetDocks(ship).First().Owner).Coordinates);
+                em.AddComponent<StaticPriceComponent>(cargo).Price = 5000;
+                em.AddComponent<ShipyardSellConditionComponent>(cargo).PreserveOnSale = true;
+                Assert.That(ui.TryGetUiState<ShipyardConsoleLuaDockSelectState>(console, key, out var state));
+                var payout = state.BaseState.ShipSellValue;
+                Assert.That(payout, Is.Positive);
+                Assert.That(bank.TryGetBalance(actor, out var balance));
+                Assert.That(bank.TryGetBalance(SectorBankAccount.BlackMarket, out var taxes));
+
+                server.CfgMan.SetCVar(MonoCVars.DepositEnabled, false);
+                Sell();
+                Assert.That(em.GetComponent<ShuttleDeedComponent>(second).ShuttleUid, Is.EqualTo(ship));
+                Assert.That(em.GetComponent<TransformComponent>(cargo).GridUid, Is.EqualTo(ship));
+                Assert.That(em.GetComponent<TransformComponent>(ship).MapUid, Is.EqualTo(home.MapUid));
+                Assert.That(em.IsQueuedForDeletion(station), Is.False);
+                Assert.That(docks.AreGridsDocked(ship, grid));
+                Assert.That(bank.TryGetBalance(actor, out var unchanged) && unchanged == balance);
+                Assert.That(bank.TryGetBalance(SectorBankAccount.BlackMarket, out var noTax) && noTax == taxes);
+
+                server.CfgMan.SetCVar(MonoCVars.DepositEnabled, true);
+                Sell();
+                Assert.That(em.HasComponent<ShuttleDeedComponent>(second), Is.False);
+                Assert.That(em.GetComponent<TransformComponent>(cargo).GridUid, Is.EqualTo(grid));
+                Assert.That(em.GetComponent<TransformComponent>(ship).MapUid, Is.Not.EqualTo(home.MapUid));
+                Assert.That(em.IsQueuedForDeletion(station));
+                Assert.That(bank.TryGetBalance(SectorBankAccount.BlackMarket, out var taxed) && taxed > taxes);
+                Sell();
+                Assert.That(bank.TryGetBalance(actor, out var paid));
+                Assert.That(paid, Is.EqualTo(balance + payout));
+                Assert.That(bank.TryGetBalance(SectorBankAccount.BlackMarket, out var finalTax));
+                Assert.That(finalTax, Is.EqualTo(taxed));
                 ui.CloseUi(console, key, actor);
-                server.System<Content.Server.Shuttles.Systems.DockingSystem>().UndockDocks(ship);
             });
             await pair.RunTicksSync(3);
         }

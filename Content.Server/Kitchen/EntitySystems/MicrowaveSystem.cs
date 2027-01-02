@@ -295,11 +295,19 @@ namespace Content.Server.Kitchen.EntitySystems
             => !TerminatingOrDeleted(item) && !EntityManager.IsQueuedForDeletion(item) &&
                component.Storage.Contains(item) && _freshness.CanUseIngredient(item);
 
-        private EntProtoId? CookSolidPrototype(EntityUid item, StackComponent? stack)
+        private static readonly EntProtoId RawGameMeat = "SCMFoodMeatGame";
+        private static readonly EntProtoId RawMeat = "FoodMeat";
+
+        // Match game meat as raw meat at selection, validation and consumption.
+        private EntProtoId? CookSolidPrototype(EntityUid item, out StackComponent? stack)
         {
-            if (stack != null)
+            if (TryComp<StackComponent>(item, out stack))
                 return _prototype.TryIndex(stack.StackTypeId, out var stackPrototype) ? stackPrototype.Spawn : (EntProtoId?) null;
-            return MetaData(item).EntityPrototype is { } prototype ? new EntProtoId(prototype.ID) : (EntProtoId?) null;
+
+            if (MetaData(item).EntityPrototype is not { } prototype)
+                return null;
+
+            return prototype.ID == RawGameMeat.Id ? RawMeat : new EntProtoId(prototype.ID);
         }
 
         private bool CanConsumePortion(MicrowaveComponent component, FoodRecipePrototype recipe)
@@ -310,8 +318,7 @@ namespace Content.Server.Kitchen.EntitySystems
                 if (!IsCookIngredientAvailable(component, item))
                     continue;
 
-                TryComp<StackComponent>(item, out var stack);
-                if (CookSolidPrototype(item, stack) is { } id)
+                if (CookSolidPrototype(item, out var stack) is { } id)
                     required.ObserveSolid(id, stack?.Count ?? 1);
 
                 // Match the actual consumption path, not the assembler's initial
@@ -384,8 +391,7 @@ namespace Content.Server.Kitchen.EntitySystems
                     {
                         if (!IsCookIngredientAvailable(component, item))
                             continue;
-                        TryComp<StackComponent>(item, out var stack);
-                        if (CookSolidPrototype(item, stack) != solid || stack is { Count: <= 0 })
+                        if (CookSolidPrototype(item, out var stack) != solid || stack is { Count: <= 0 })
                             continue;
 
                         if (stack != null)
@@ -597,7 +603,7 @@ namespace Content.Server.Kitchen.EntitySystems
 
         private void OnAnchorChanged(EntityUid uid, MicrowaveComponent component, ref AnchorStateChangedEvent args)
         {
-            if (!args.Anchored)
+            if (!args.Anchored && !TerminatingOrDeleted(uid)) // SCM: map teardown already owns the contained items.
                 _container.EmptyContainer(component.Storage);
         }
 
@@ -736,22 +742,10 @@ namespace Content.Server.Kitchen.EntitySystems
                 var microwavedComp = AddComp<ActivelyMicrowavedComponent>(item);
                 microwavedComp.Microwave = uid;
 
-                string? solidID = null;
-                int amountToAdd = 1;
-
-                // If a microwave recipe uses a stacked item, use the default stack prototype id instead of prototype id
-                if (TryComp<StackComponent>(item, out var stackComp))
-                {
-                    solidID = _prototype.Index<StackPrototype>(stackComp.StackTypeId).Spawn;
-                    amountToAdd = stackComp.Count;
-                }
-                else
-                {
-                    var metaData = MetaData(item); //this simply begs for cooking refactor
-                    if (metaData.EntityPrototype is not null)
-                        solidID = metaData.EntityPrototype.ID;
-                }
-
+                // SCM-start
+                var solidID = CookSolidPrototype(item, out var stackComp)?.Id;
+                var amountToAdd = stackComp?.Count ?? 1;
+                // SCM-end
                 if (solidID is null)
                     continue;
 

@@ -189,15 +189,22 @@ public sealed partial class CEZLevelsSystem
     /// <summary>Adds landing-thruster lift, divided by planet gravity, to CE's pooled capacity.</summary>
     private void WgAddLandingThrusterCapacity(Dictionary<EntityUid, float> capacity)
     {
-        var query = EntityQueryEnumerator<ThrusterComponent, TransformComponent>();
-        while (query.MoveNext(out var uid, out var thruster, out var xform))
+        // SCM-start
+        var groups = _wgThrusterIndex.GetGroups();
+        while (groups.MoveNext())
         {
-            var grid = xform.ParentUid;
+            var (grid, thrusters) = groups.Current;
             if (!_mapGridQuery.HasComp(grid) || !WgTryGetPlanetGravity(grid, out var gravity) || gravity <= 0f)
                 continue;
-            capacity[grid] = capacity.GetValueOrDefault(grid)
-                + _wgThrusters.WgAtmosphericForce(uid, thruster) / (ThrusterSystem.WgStandardGravity * gravity);
+
+            var weight = ThrusterSystem.WgStandardGravity * gravity;
+            foreach (var uid in thrusters)
+            {
+                if (TryComp<ThrusterComponent>(uid, out var thruster) && !IsPaused(uid))
+                    capacity[grid] = capacity.GetValueOrDefault(grid) + _wgThrusters.WgAtmosphericForce(uid, thruster) / weight;
+            }
         }
+        // SCM-end
     }
 
     /// <summary>Sink acceleration over a planet, scaled by partial lift; marks the set lift-lost.</summary>

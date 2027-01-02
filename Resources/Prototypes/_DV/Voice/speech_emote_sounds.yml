@@ -99,11 +99,11 @@
     variation: 0.125
   sounds:
     Scream:
-      collection: Fox # SCM
+      collection: VulpkaninMaleScreams # SCM: MaleScreams > VulpkaninMaleScreams
     Laugh:
-      collection: MaleLaugh # SCM
+      collection: VulpkaninLaugh # SCM: MaleLaugh > VulpkaninLaugh
     Sneeze:
-      collection: MaleSneezes # SCM
+      collection: VulpkaninSneezes # SCM: MaleSneezes > VulpkaninSneezes
     Cough:
       collection: MaleCoughs
     Yawn:
@@ -115,7 +115,7 @@
     Sigh:
       collection: MaleSigh
     Crying:
-      collection: VulpkaninWhimpers # SCM
+      collection: VulpkaninCry # SCM: MaleCry > VulpkaninCry
     Whistle:
       collection: Whistles
     Weh:
@@ -123,7 +123,7 @@
     Hew:
       collection: Hew
     Growl:
-      collection: VulpkaninGrowls # SCM
+      collection: VulpkaninMaleGrowl #Monolith
     Snarl:
       collection: VulpkaninSnarls
     Bark:
@@ -131,9 +131,9 @@
     Whimper:
       collection: VulpkaninWhimpers # Starlight / Monolith: Rename to whimper
     Howl:
-      collection: VulpkaninHowls # SCM
+      collection: VulpkaninMaleHowl #Monolith
     Awoo:
-      collection: VulpkaninHowls # SCM
+      collection: VulpkaninMaleHowl #Monolith
     Gasp:
       collection: MaleGasp
     DefaultDeathgasp:
@@ -153,11 +153,11 @@
     variation: 0.125
   sounds:
     Scream:
-      collection: Fox # SCM
+      collection: VulpkaninFemaleScreams # SCM: FemaleScreams > VulpkaninFemaleScreams
     Laugh:
-      collection: FemaleLaugh # SCM
+      collection: VulpkaninLaugh # SCM: FemaleLaugh > VulpkaninLaugh
     Sneeze:
-      collection: FemaleSneezes # SCM
+      collection: VulpkaninSneezes # SCM: FemaleSneezes > VulpkaninSneezes
     Cough:
       collection: FemaleCoughs
     Yawn:
@@ -169,7 +169,7 @@
     Sigh:
       collection: FemaleSigh
     Crying:
-      collection: VulpkaninWhimpers # SCM
+      collection: VulpkaninCry # SCM: FemaleCry > VulpkaninCry
     Whistle:
       collection: Whistles
     Weh:
@@ -177,7 +177,7 @@
     Hew:
       collection: Hew
     Growl:
-      collection: VulpkaninGrowls # SCM
+      collection: VulpkaninFemaleGrowl #Monolith
     Snarl:
       collection: VulpkaninSnarls
     Bark:
@@ -185,9 +185,9 @@
     Whimper:
       collection: VulpkaninWhimpers # Starlight / Monolith: Rename to whimper
     Howl:
-      collection: VulpkaninHowls # SCM
+      collection: VulpkaninFemaleHowl #Monolith
     Awoo:
-      collection: VulpkaninHowls # SCM
+      collection: VulpkaninFemaleHowl #Monolith
     Gasp:
       collection: FemaleGasp
     DefaultDeathgasp:

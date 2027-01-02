@@ -1191,6 +1191,50 @@ public sealed class VehicleClientTests
 
     // SCM-start
     [Test]
+    public async Task PredictedTankSurvivesLocalShrapnelContactReset()
+    {
+        await using var pair = await PoolManager.GetServerClient(new PoolSettings { Connected = true, DummyTicker = false });
+        var (server, client) = pair;
+        var driver = await PlaceRiderOnTestGrid(pair);
+        EntityUid tank = default;
+        await server.WaitAssertion(() =>
+        {
+            tank = server.EntMan.SpawnAttachedTo("SCMVehicleTank", server.EntMan.GetComponent<TransformComponent>(driver).Coordinates);
+            Assert.That(server.System<SharedBuckleSystem>().TryBuckle(driver, driver, tank), Is.True);
+        });
+        await pair.RunTicksSync(10);
+
+        var netTank = server.EntMan.GetNetEntity(tank);
+        var entities = client.EntMan;
+        EntityUid shard = default;
+        await client.WaitAssertion(() =>
+        {
+            var hull = entities.GetEntity(netTank);
+            Assert.That(entities.GetComponent<PhysicsComponent>(hull).Predict, Is.True);
+            var position = entities.GetComponent<TransformComponent>(hull).Coordinates;
+            shard = entities.SpawnAttachedTo("ExplosionEffectShrapnel1", position.Offset(new Vector2(3, 0)));
+            client.System<Robust.Shared.Physics.Systems.SharedPhysicsSystem>().SetLinearVelocity(shard, new Vector2(-0.2f, 0));
+        });
+        await pair.RunTicksSync(2);
+        await client.WaitAssertion(() =>
+        {
+            Assert.That(entities.GetComponent<PhysicsComponent>(shard).Predict, Is.True);
+            var hull = entities.GetEntity(netTank);
+            // Both predicted bodies contribute the same contact to the reset pass.
+            var position = entities.GetComponent<TransformComponent>(hull).Coordinates;
+            client.System<SharedTransformSystem>().SetCoordinates(shard, position);
+            client.ResolveDependency<Robust.Client.GameStates.IClientGameStateManager>().ResetPredictedEntities();
+        });
+        await pair.RunTicksSync(2);
+        await client.WaitAssertion(() =>
+        {
+            Assert.That(entities.EntityExists(shard), Is.False);
+            Assert.That(entities.GetComponent<PhysicsComponent>(entities.GetEntity(netTank)).Predict, Is.True);
+        });
+        await pair.CleanReturnAsync();
+    }
+
+    [Test]
     public async Task VoidCaptainFiresAtOccupiedVehicle()
     {
         await using var pair = await PoolManager.GetServerClient(new PoolSettings { Connected = true, DummyTicker = false });
@@ -1459,7 +1503,7 @@ public sealed class VehicleClientTests
     [TestCase("SCMVehicleBuggyOneMan", "MuzzleFlashEffect", 5.5f, 13f)]
     // M34A2 едет на запад и стреляет на восток. Опора (6, 10), срез в 88 пикселях от оси.
     [TestCase("SCMVehicleTankLongstreetOneMan", "MuzzleFlashEffect", 94f, 10f)]
-    [TestCase("SCMVehicleTankTyphoonAceOneMan", "MuzzleFlashEffect", 88f, 5.5f)]
+    [TestCase("SCMVehicleTankTyphoonAceOneMan", "MuzzleFlashEffect", 88f, 9.5f)]
     [TestCase("SCMVehicleTankSSP2BastionRailgunOneMan", "MuzzleFlashEffect", 94f, 10f)]
     public async Task MovingTurretFiresFromVisibleBarrel(string prototype, string flashId, float barrelX, float barrelY)
     {
@@ -1475,7 +1519,8 @@ public sealed class VehicleClientTests
                 return rotation.RotateVec(Vector2.UnitY * ringOffset) + Vector2.UnitY * barrelY;
 
             var frame = VehicleTurretSystem.GetSpriteDirection(rotation, SpriteComponent.DirectionBias);
-            return (rotation - frame.ToAngle()).RotateVec(Vector2.UnitY * barrelY);
+            // С корпусом вращается только погон. Высота оси над ним остаётся вертикальной.
+            return (rotation - frame.ToAngle()).RotateVec(Vector2.UnitY * 5.5f) + Vector2.UnitY * 4f;
         }
 
         var bias = hoverTank ? 0.24f : 0.12f;

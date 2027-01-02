@@ -19,9 +19,11 @@ public sealed partial class SlowTickCommand : IConsoleCommand
     public string Command => "scm_slowtick";
     // SCM-start
     public string Description => "Настройки, сводка и история медленных тиков сервера.";
-    public string Help => "scm_slowtick [summary | config | recent [1..10] | worst [1..10] | log [1..8] | мс]\n" +
+    public string Help => "scm_slowtick [summary | config | recent | worst | gaps | gc | pvs | log [1..8] | мс]\n" +
                           "summary - последний полный интервал, config - текущие настройки.\n" +
                           "recent / worst - последние / самые долгие превышения бюджета за минуту.\n" +
+                          "gaps / gc / pvs - наибольшие интервалы между стартами, паузы GC или время PVS serialize.\n" +
+                          "После recent, worst, gaps, gc, pvs можно указать от 1 до 10 записей (по умолчанию 5).\n" +
                           "log - подробный отчёт по порогу, 1 - самый свежий. Число без подкоманды меняет порог в мс, 0 отключает сбор.";
     // SCM-end
 
@@ -41,7 +43,7 @@ public sealed partial class SlowTickCommand : IConsoleCommand
             return;
         }
 
-        if (args[0] is "recent" or "worst" or "log")
+        if (args[0] is "recent" or "worst" or "gaps" or "gc" or "pvs" or "log")
         {
             var log = args[0] == "log";
             var number = log ? 1 : 5;
@@ -52,7 +54,7 @@ public sealed partial class SlowTickCommand : IConsoleCommand
                 return;
             }
 
-            shell.WriteLine(log ? report.ReadWarning(number) : report.ReadHistory(args[0] == "worst", number));
+            shell.WriteLine(log ? report.ReadWarning(number) : report.ReadHistory(args[0], number));
             return;
         }
 

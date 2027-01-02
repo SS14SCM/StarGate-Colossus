@@ -30,6 +30,7 @@ public sealed partial class BiomeTileLayer
     }
 
     public IslandCover SCMCover;
+    public bool SCMIslet;
     // SCM-end
 
     /// <summary>Reuse the height field and island shape without mutating the shared surface prototype.</summary>
@@ -41,7 +42,11 @@ public sealed partial class BiomeTileLayer
         Threshold = Threshold,
         WGIslandCentre = WGIslandCentre,
         WGIslandRadius = WGIslandRadius,
-        SCMCover = SCMCover, // SCM
+        // SCM-start
+        SCMCover = SCMCover,
+        SCMIsland = SCMIsland,
+        SCMIslet = SCMIslet,
+        // SCM-end
     };
 
     /// <summary>Leave the landing circle clear and break up the shore outside it.</summary>
@@ -66,7 +71,10 @@ public sealed partial class BiomeTileLayer
         // keeps the bays connected to the sea instead of punching holes in the beach.
         var distance = p.Length();
         var shore = WGIslandRadius;
-        if (distance > WGIslandRadius - 9f)
+        // Keep the existing islet beaches and fishing spots aligned with the seabed.
+        if (SCMIslet)
+            shore += coast;
+        else if (distance > WGIslandRadius - 9f)
         {
             var weight = p.X > 0f ? Math.Clamp((MathF.Abs(p.Y) - 3f) / 8f, 0f, 1f) : 1f;
             var rim = p * (WGIslandRadius / distance);
@@ -84,7 +92,8 @@ public sealed partial class BiomeTileLayer
         var moisture = 0.78f * Noise.GetNoise(p.X * 0.045f + 43f, p.Y * 0.045f - 19f)
                        + 0.22f * Noise.GetNoise(p.X * 0.17f, p.Y * 0.17f + 37f);
         // The surf shader needs a fringe of beach sand. Let pale grass meet the sand.
-        var edge = MathF.Min(shore - 3f, WGIslandRadius - 6f + 9f * moisture);
+        var interior = SCMIslet ? WGIslandRadius - 4f + 4f * moisture : WGIslandRadius - 6f + 9f * moisture;
+        var edge = MathF.Min(shore - 3f, interior);
         if (moisture < -0.69f || distance > edge)
             return false;
 

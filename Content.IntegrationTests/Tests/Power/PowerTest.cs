@@ -1,4 +1,8 @@
 #nullable enable
+// SCM-start
+using System.Numerics;
+using Content.Shared.Power;
+// SCM-end
 using Content.Server.NodeContainer.EntitySystems;
 using Content.Server.Power.Components;
 using Content.Server.Power.EntitySystems;
@@ -17,6 +21,74 @@ namespace Content.IntegrationTests.Tests.Power
     public sealed class PowerTest
     {
         // SCM-start
+        [Test]
+        public async Task SplitPowerConsolesKeepPerGridTotalsAndIndependentGroups()
+        {
+            await using var pair = await PoolManager.GetServerClient(new PoolSettings { Dirty = true });
+            var server = pair.Server;
+            var map = await pair.CreateTestMap();
+            await server.WaitAssertion(() =>
+            {
+                var em = server.EntMan;
+                var maps = server.System<SharedMapSystem>();
+                var ui = server.System<SharedUserInterfaceSystem>();
+                var monitors = server.System<PowerMonitoringConsoleSystem>();
+                const PowerMonitoringConsoleUiKey key = PowerMonitoringConsoleUiKey.Key;
+                var other = maps.CreateGridEntity(map.MapId);
+                server.System<SharedTransformSystem>().SetWorldPosition(other, new Vector2(30, 0));
+                foreach (var grid in new[] { map.Grid, other })
+                {
+                    for (var x = 0; x < 3; x++)
+                        maps.SetTile(grid, grid.Comp, new Vector2i(x, 0), map.Tile.Tile);
+                }
+
+                EntityUid Open(EntityUid grid, float x, out EntityUid actor)
+                {
+                    var coords = new EntityCoordinates(grid, x, 0.5f);
+                    var console = em.SpawnAttachedTo("ComputerPowerMonitoring", coords);
+                    server.System<PowerReceiverSystem>().SetNeedsPower(console, false);
+                    actor = em.SpawnAttachedTo("MobHuman", coords);
+                    Assert.That(ui.TryOpenUi(console, key, actor));
+                    return console;
+                }
+
+                var first = Open(map.Grid, 1.5f, out _);
+                var second = Open(map.Grid, 2.5f, out var viewer);
+                var remote = Open(other, 1.5f, out _);
+                var local = em.SpawnAttachedTo("ConsumerDummy", map.GridCoords);
+                var foreign = em.SpawnAttachedTo("ConsumerDummy", new EntityCoordinates(other, 0.5f, 0.5f));
+                em.GetComponent<PowerConsumerComponent>(local).DrawRate = 365;
+                em.GetComponent<PowerConsumerComponent>(foreign).DrawRate = 120;
+                var source = em.SpawnAttachedTo("GeneratorDummy", map.GridCoords);
+                em.AddComponent<PowerMonitoringDeviceComponent>(source);
+                em.SpawnAttachedTo("CableHV", map.GridCoords);
+                var split = new GridSplitEvent([other], map.Grid);
+                em.EventBus.RaiseLocalEvent(map.Grid, ref split, true);
+                ui.RaiseUiMessage(second, key, new PowerMonitoringConsoleMessage(null, PowerMonitoringConsoleGroup.SMES)
+                    { Actor = viewer, UiKey = key, Entity = em.GetNetEntity(second) });
+                monitors.Update(1f);
+
+                void Check(EntityUid console, int load, bool cable, bool generator)
+                {
+                    var chunks = em.GetComponent<PowerMonitoringCableNetworksComponent>(console).AllChunks;
+                    Assert.That(chunks.Count, Is.EqualTo(cable ? 1 : 0));
+                    Assert.That(ui.TryGetUiState<PowerMonitoringConsoleBoundInterfaceState>(console, key, out var state));
+                    Assert.That(state!.TotalLoads, Is.EqualTo(load));
+                    Assert.That(state.AllEntries.Length, Is.EqualTo(generator ? 1 : 0));
+                    if (generator)
+                        Assert.That(state.AllEntries[0].NetEntity, Is.EqualTo(em.GetNetEntity(source)));
+                }
+
+                Check(first, 365, true, true);
+                Check(second, 365, true, false);
+                Check(remote, 120, false, false);
+                em.DeleteEntity(source);
+                monitors.Update(1f);
+                Check(first, 365, true, false);
+            });
+            await pair.CleanReturnAsync();
+        }
+
         [Test]
         public async Task PowerReceiverAddedWhilePausedWaitsForResume()
         {

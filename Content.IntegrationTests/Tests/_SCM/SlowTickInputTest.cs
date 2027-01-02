@@ -75,6 +75,65 @@ public sealed class SlowTickInputTest
     }
 
     [Test]
+    public void IntervalThresholdsAreStrictAndCountOutsidePauses()
+    {
+        var stats = new SlowTickReportSystem.IntervalStats();
+        stats.Add(11, 50, true, null, 0, 0);
+        stats.Add(12, 100, true, TimeSpan.FromMilliseconds(-3), 0, 12);
+        stats.Add(13, 100.01, false, TimeSpan.FromMilliseconds(11), 74, 0);
+        stats.Add(14, 33, true, TimeSpan.FromMilliseconds(10.99), 0, 0);
+        Assert.That(stats.OnlyIn, Is.EqualTo(1));
+        Assert.That(stats.OnlyOut, Is.EqualTo(1));
+        Assert.That(stats.Both, Is.Zero);
+        Assert.That(stats.Over50, Is.EqualTo(2));
+        Assert.That(stats.Over100, Is.EqualTo(1));
+        Assert.That(stats.MaxRun, Is.EqualTo(2));
+        Assert.That(stats.MaxTick, Is.EqualTo(13));
+        Assert.That(stats.MaxOutsideTick, Is.EqualTo(13));
+        Assert.That(stats.WithFrame, Is.EqualTo(3));
+        Assert.That(stats.WithSlack, Is.EqualTo(1));
+
+        var histogram = new int[502];
+        histogram[34] = 998;
+        histogram[55] = 1;
+        histogram[501] = 1;
+        Assert.That(SlowTickReportSystem.Percentile(histogram, 1000, 990), Is.EqualTo("34"));
+        Assert.That(SlowTickReportSystem.Percentile(histogram, 1000, 999), Is.EqualTo("55"));
+        histogram[34]--;
+        Assert.That(SlowTickReportSystem.Percentile(histogram, 999, 999), Is.EqualTo(">500"));
+    }
+
+    [Test]
+    public void PvsWorkerTotalsUseOnlyTheirOwnSamples()
+    {
+        var pvs = new SlowTickReportSystem.PvsDetail();
+        pvs.Add("PVS sessions count", 3);
+        pvs.Add("PVS writes", 2);
+        pvs.Add("PVS compute us", 6000);
+        pvs.Add("PVS compute max us", 5000);
+        pvs.Add("PVS raw bytes", int.MaxValue);
+        var text = new System.Text.StringBuilder();
+        pvs.Append(text);
+        Assert.That(text.ToString(), Does.Contain("sync send unavailable"));
+
+        pvs.Add("PVS sessions count", 2);
+        pvs.Add("PVS writes", 1);
+        pvs.Add("PVS compute us", 2000);
+        pvs.Add("PVS compute max us", 1500);
+        pvs.Add("PVS raw bytes", 1);
+        pvs.Add("PVS sent", 1);
+        pvs.Add("PVS leaving", 7);
+        pvs.Add("PVS evicted roots", 1);
+        pvs.Add("PVS send us", 3000);
+        pvs.Add("PVS send max us", 3000);
+        text.Clear();
+        pvs.Append(text);
+        Assert.That(text.ToString(), Does.Contain("sessions 5, writes 3").And.Contain("raw 2147483648 B")
+            .And.Contain("leaving 7, evicted roots 1")
+            .And.Contain($"compute {4d:F3}/{5d:F3}").And.Contain($"send {3d:F3}/{3d:F3}"));
+    }
+
+    [Test]
     public void LinuxSchedulerCounters()
     {
         Assert.That(SlowTickReportSystem.ParseScheduler("4000000001  3100000000 345\n"),
@@ -177,9 +236,25 @@ public sealed class SlowTickInputTest
                 Assert.That(cached, Does.Contain("process CPU avg ").And.Contain("network out/in "));
                 Assert.That(cached, Does.Contain("start late p99 ").And.Contain("start interval p99 "));
                 Assert.That(cached, Does.Contain("GC in tick ").And.Contain("outside tick ").And.Contain("past deadline "));
+                Assert.That(cached, Does.Contain("start interval p99.9 ").And.Contain("per 10k >50/>100 ms")
+                    .And.Contain("longest busy over-budget run").And.Contain("GC outside max"));
+                var gap = report.ReadHistory("gaps", 1);
+                Assert.That(gap, Does.Contain("start interval").And.Contain("GC in/out"));
+                if (endsFrame)
+                {
+                    Assert.That(gap, Does.Match(@"out \+[1-9]\d*/").And.Contain("slack "));
+                    Assert.That(report.ReadHistory("gc", 1), Does.Contain("GC in/out"));
+                }
+                else
+                    Assert.That(gap, Does.Contain("no frame"));
                 Assert.That(cached, Does.Contain("GC paused ").And.Contain(" MiB/s").And.Contain(" TPS, wall "));
                 Assert.That(report.ReadWarning(1), Does.Contain("Slow tick ").And.Contain(jit.Value));
                 Assert.That(cfg.GetCVar(PerformanceCVars.SlowTickThresholdMs), Is.EqualTo(0.001f));
+                cfg.SetCVar(PerformanceCVars.IdleGcEnabled, !idleGc);
+                Assert.That(report.ReadWarning(1), Does.Not.Contain("Slow tick "));
+                Assert.That(report.ReadHistory("gaps", 1), Does.Not.Contain("GC in/out"));
+                Assert.That(report.ReadHistory("gc", 1), Does.Not.Contain("GC in/out"));
+                cfg.SetCVar(PerformanceCVars.IdleGcEnabled, idleGc);
                 server.Timing.Paused = true;
                 report.FramePreEngine();
                 server.Timing.Paused = false;
@@ -213,6 +288,81 @@ public sealed class SlowTickInputTest
                 cfg.SetCVar(PerformanceCVars.SlowTickSummaryMinutes, period);
                 cfg.SetCVar(PerformanceCVars.SlowTickProfile, profile);
             }
+        });
+        await pair.CleanReturnAsync();
+    }
+
+    [Test]
+    public async Task SlowTickRestoresOnlyItsOwnProfilerSettings()
+    {
+        await using var pair = await PoolManager.GetServerClient(new PoolSettings { Dirty = true });
+        var server = pair.Server;
+        await server.WaitAssertion(() =>
+        {
+            var cfg = server.CfgMan;
+            var prof = server.ResolveDependency<ProfManager>();
+            var report = server.System<SlowTickReportSystem>();
+            void Check(bool enabled, int size)
+            {
+                Assert.That(cfg.GetCVar(CVars.ProfEnabled), Is.EqualTo(enabled));
+                Assert.That(prof.IsEnabled, Is.EqualTo(enabled));
+                Assert.That(cfg.GetCVar(CVars.ProfBufferSize), Is.EqualTo(size));
+                Assert.That(prof.Buffer.LogBuffer.Length, Is.EqualTo(size));
+            }
+
+            cfg.SetCVar(PerformanceCVars.SlowTickThresholdMs, 0f);
+            cfg.SetCVar(PerformanceCVars.SlowTickProfile, true);
+            cfg.SetCVar(CVars.ProfEnabled, false);
+            cfg.SetCVar(CVars.ProfBufferSize, 8192);
+            Check(false, 8192);
+            cfg.SetCVar(PerformanceCVars.SlowTickThresholdMs, 250f);
+            Check(true, 65536);
+            cfg.SetCVar(PerformanceCVars.SlowTickSummaryMinutes, 0f);
+            Check(true, 65536); // Detailed slow tick warnings are still enabled.
+            cfg.SetCVar(PerformanceCVars.SlowTickThresholdMs, 0f);
+            Check(false, 8192);
+
+            cfg.SetCVar(PerformanceCVars.SlowTickThresholdMs, 250f);
+            Check(true, 65536);
+            cfg.SetCVar(PerformanceCVars.SlowTickProfile, false);
+            Check(false, 8192);
+
+            // An independent profiler should keep its buffer and collect its own samples.
+            cfg.SetCVar(CVars.ProfEnabled, true);
+            foreach (var size in new[] { 8192, 131072 })
+            {
+                cfg.SetCVar(CVars.ProfBufferSize, size);
+                var original = prof.Buffer.LogBuffer;
+                cfg.SetCVar(PerformanceCVars.SlowTickProfile, true);
+                Check(true, size);
+                cfg.SetCVar(PerformanceCVars.SlowTickProfile, false);
+                Check(true, size);
+                Assert.That(prof.Buffer.LogBuffer, Is.SameAs(original));
+            }
+            Assert.That(report.ReadConfig(), Does.Contain("scm.slow_tick.profile=False, collecting=False"));
+            cfg.SetCVar(PerformanceCVars.SlowTickSummaryMinutes, 0.00000001f);
+            server.Timing.StartFrame();
+            report.PreEngine();
+            prof.WriteValue("ExternalProfilerSystem", new ProfValue
+            {
+                Type = ProfValueType.TimeAllocSample,
+                TimeAllocSample = new TimeAndAllocSample { Time = 0.100f },
+            });
+            report.PostEngine();
+            report.PreEngine();
+            Assert.That(report.ReadSummary(), Does.Contain("Tick summary ").And.Not.Contain("ExternalProfilerSystem"));
+
+            // A live admin change must survive both a warning threshold edit and shutdown of diagnostics.
+            cfg.SetCVar(CVars.ProfEnabled, false);
+            cfg.SetCVar(CVars.ProfBufferSize, 4096);
+            cfg.SetCVar(PerformanceCVars.SlowTickProfile, true);
+            Check(true, 65536);
+            cfg.SetCVar(CVars.ProfBufferSize, 16384);
+            cfg.SetCVar(CVars.ProfEnabled, false);
+            cfg.SetCVar(PerformanceCVars.SlowTickThresholdMs, 180f);
+            Check(false, 16384);
+            cfg.SetCVar(PerformanceCVars.SlowTickThresholdMs, 0f);
+            Check(false, 16384);
         });
         await pair.CleanReturnAsync();
     }
@@ -261,6 +411,10 @@ public sealed class SlowTickInputTest
                 prof.WriteGroupEnd(prof.WriteGroupStart(), "Input", sample);
                 report.PreEngine();
                 prof.WriteValue("ExampleSystem", sample);
+                prof.WriteValue("PVS serialize", sample);
+                prof.WriteValue("PVS sessions count", 3);
+                prof.WriteValue("PVS writes", 2);
+                prof.WriteValue("PVS raw bytes", ms * 10);
                 report.PostEngine();
             }
             report.PreEngine();
@@ -286,7 +440,20 @@ public sealed class SlowTickInputTest
         Assert.That(config, Does.Contain("game.time_scale=").And.Contain("workers min/max ").And.Contain("Server GC "));
         Assert.That(config, Does.Contain("DATAS ").And.Contain("DB config ").And.Contain("replay recording "));
         Assert.That(config, Does.Contain("scm.idle_gc.enabled=").And.Contain("minimum slack 11 ms"));
+        Assert.That(config, Does.Contain("thread.pvs_parallel_count=").And.Contain("reported HeapCount="));
+        Assert.That(config, Does.Not.Contain("HeapCount=?").And.Not.Contain("GCNoAffinitize=?"));
         Assert.That(await Request("worst 2"), Does.Contain("ExampleSystem"));
+        Assert.That(await Request("gaps 2"), Does.Contain("start interval").And.Contain("GC in/out"));
+        Assert.That(await Request("pvs 2"), Does.Contain("sessions 3, writes 2").And.Contain("raw 1400 B"));
+        Assert.That(await Request("gc 1"), Does.Contain("GC"));
+        await server.WaitAssertion(() =>
+        {
+            var cfg = server.CfgMan;
+            var report = server.System<SlowTickReportSystem>();
+            cfg.SetCVar(PerformanceCVars.SlowTickSummaryMinutes, 0f);
+            Assert.That(report.ReadHistory("pvs", 1), Does.Not.Contain("raw 1400 B"));
+            cfg.SetCVar(PerformanceCVars.SlowTickSummaryMinutes, 1f);
+        });
         await server.WaitPost(() =>
         {
             var report = server.System<SlowTickReportSystem>();

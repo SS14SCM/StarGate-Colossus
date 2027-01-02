@@ -553,7 +553,8 @@ public sealed partial class ShipyardSystem : SharedShipyardSystem
             return;
         }
 
-        if (!TryComp<ShuttleDeedComponent>(targetId, out var deed) || deed.ShuttleUid is not { Valid: true } shuttleUid)
+        if (!TryComp<ShuttleDeedComponent>(targetId, out var deed) || deed.ShuttleUid is not { Valid: true } shuttleUid
+            || TerminatingOrDeleted(shuttleUid)) // SCM
         {
             ConsolePopup(player, Loc.GetString("shipyard-console-no-deed"));
             PlayDenySound(player, uid, component);
@@ -599,7 +600,7 @@ public sealed partial class ShipyardSystem : SharedShipyardSystem
             return;
         }
 
-        var saleResult = TrySellShuttle(stationUid, shuttleUid, uid, out var bill);
+        var saleResult = ValidateShuttleSale(stationUid, shuttleUid); // SCM
         if (saleResult.Error != ShipyardSaleError.Success)
         {
             switch (saleResult.Error)
@@ -621,33 +622,52 @@ public sealed partial class ShipyardSystem : SharedShipyardSystem
             return;
         }
 
-        RemComp<ShuttleDeedComponent>(targetId);
-
         // SCM-start
+        var bill = 0;
+        var taxableValue = 0;
+        if (!voucherUsed)
+        {
+            // The same recursive predicate as the preview excludes preserved items and their contents.
+            var appraisal = _pricing.AppraiseGrid(shuttleUid, LacksPreserveOnSaleComp);
+            if (!double.IsFinite(appraisal) || appraisal < 0 || appraisal > int.MaxValue)
+            {
+                ConsolePopup(player, Loc.GetString("shipyard-console-sale-invalid-ship"));
+                PlayDenySound(player, uid, component);
+                return;
+            }
+
+            bill = CalculateShipResaleValue(component, (int)appraisal, out taxableValue);
+            if (bill > 0 && !_bank.TryBankDeposit(player, bill))
+            {
+                ConsolePopup(player, Loc.GetString("shipyard-console-sale-payment-failed"));
+                PlayDenySound(player, uid, component);
+                return;
+            }
+        }
+
+        // Consume the deed before cleanup can raise further events.
+        RemComp<ShuttleDeedComponent>(targetId);
+        RemoveSoldShuttle(shuttleUid, uid);
+        _sawmill.Info($"Sold shuttle {shuttleUid} for {bill}");
+
         if (transferRecord != null)
         {
             _records.AddRecordEntry(stationUid, transferRecord);
             _records.Synchronize(stationUid);
         }
-        // SCM-end
 
         if (!voucherUsed)
         {
-            if (!component.IgnoreBaseSaleRate)
-                bill = (int)(bill * _baseSaleRate);
-
-            int originalBill = bill;
             foreach (var (account, taxCoeff) in component.TaxAccounts)
             {
-                var tax = CalculateSalesTax(originalBill, taxCoeff);
-                _bank.TrySectorDeposit(account, tax, LedgerEntryType.ShipyardTax); // BlackMarketShipyardTax->ShipyardTAx
-                bill -= tax;
+                var tax = CalculateSalesTax(taxableValue, taxCoeff);
+                if (tax > 0)
+                    _bank.TrySectorDeposit(account, tax, LedgerEntryType.ShipyardTax);
             }
-            bill = int.Max(0, bill);
 
-            _bank.TryBankDeposit(player, bill);
             PlayConfirmSound(player, uid, component);
         }
+        // SCM-end
 
         var name = GetFullName(deed);
         SendSellMessage(uid, deed.ShuttleOwner!, name, component.ShipyardChannel, player, secret: false);
@@ -1121,12 +1141,16 @@ public sealed partial class ShipyardSystem : SharedShipyardSystem
         if (!Resolve(console, ref console.Comp))
             return 0;
 
-        int resaleValue = baseAppraisal;
-        if (!console.Comp.IgnoreBaseSaleRate)
-            resaleValue = (int)(_baseSaleRate * resaleValue);
-        var unBalanceTaxedResaleValue = resaleValue - CalculateTotalSalesTax(console.Comp, resaleValue);
-        return unBalanceTaxedResaleValue;
+        // SCM-start
+        return CalculateShipResaleValue(console.Comp, baseAppraisal, out _);
     }
+
+    private int CalculateShipResaleValue(ShipyardConsoleComponent component, int baseAppraisal, out int taxableValue)
+    {
+        taxableValue = component.IgnoreBaseSaleRate ? baseAppraisal : (int)(_baseSaleRate * baseAppraisal);
+        return Math.Max(0, taxableValue - CalculateTotalSalesTax(component, taxableValue));
+    }
+    // SCM-end
 
     // Calculates total sales tax over all accounts.
     private int CalculateTotalSalesTax(ShipyardConsoleComponent component, int sellValue)

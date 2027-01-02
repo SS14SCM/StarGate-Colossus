@@ -145,9 +145,14 @@ public sealed partial class ExplosionSystem
             // has the explosion finished processing?
             if (_activeExplosion.FinishedProcessing)
             {
-                var comp = EnsureComp<TimedDespawnComponent>(_activeExplosion.VisualEnt);
-                comp.Lifetime = _cfg.GetCVar(CCVars.ExplosionPersistence);
-                _appearance.SetData(_activeExplosion.VisualEnt, ExplosionAppearanceData.Progress, int.MaxValue);
+                // SCM-start
+                if (_activeExplosion.VisualEnt is { } visual)
+                {
+                    var comp = EnsureComp<TimedDespawnComponent>(visual);
+                    comp.Lifetime = _cfg.GetCVar(CCVars.ExplosionPersistence);
+                    _appearance.SetData(visual, ExplosionAppearanceData.Progress, int.MaxValue);
+                }
+                // SCM-end
                 _activeExplosion = null;
             }
 #if EXCEPTION_TOLERANCE
@@ -172,7 +177,10 @@ public sealed partial class ExplosionSystem
         // we have finished processing our tiles. Is there still an ongoing explosion?
         if (_activeExplosion != null)
         {
-            _appearance.SetData(_activeExplosion.VisualEnt, ExplosionAppearanceData.Progress, _activeExplosion.CurrentIteration + 1);
+            // SCM-start
+            if (_activeExplosion.VisualEnt is { } visual)
+                _appearance.SetData(visual, ExplosionAppearanceData.Progress, _activeExplosion.CurrentIteration + 1);
+            // SCM-end
             return;
         }
 
@@ -890,7 +898,7 @@ sealed class Explosion
     private readonly SharedMapSystem _mapSystem;
     private readonly DamageableSystem _damageable;
 
-    public readonly EntityUid VisualEnt;
+    public readonly EntityUid? VisualEnt; // SCM
 
     public readonly EntityUid? Cause;
 
@@ -909,7 +917,7 @@ sealed class Explosion
         int maxTileBreak,
         bool canCreateVacuum,
         IEntityManager entMan,
-        EntityUid visualEnt,
+        EntityUid? visualEnt, // SCM
         EntityUid? cause,
         SharedMapSystem mapSystem,
         DamageableSystem damageable)
@@ -1149,6 +1157,7 @@ public sealed class QueuedExplosion
     public EntityCoordinates Epicenter;
     public ExplosionPrototype Proto = default!; // SCM: new() > default!, RA0039; always set where it's queued
     public float TotalIntensity, Slope, MaxTileIntensity, TileBreakScale;
+    public bool UseImpactEffect; // SCM
     public int MaxTileBreak;
     public bool CanCreateVacuum;
     public EntityUid? Cause; // The entity that exploded, for logging purposes.

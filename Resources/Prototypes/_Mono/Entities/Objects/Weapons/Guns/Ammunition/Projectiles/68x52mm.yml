@@ -85,7 +85,7 @@
   categories: [ HideSpawnMenu ]
   components:
   - type: Projectile
-    impactEffect: BulletImpactEffect
+    impactEffect: BulletImpactEffectHot # SCM
     soundHit:
       path: /Audio/_Mono/Effects/Impacts/energyhit.ogg
     damage:
@@ -102,6 +102,7 @@
     minStrength: 0.01
   # SCM-end
   - type: Explosive
+    useImpactEffect: true # SCM
     explosionType: Default
     maxIntensity: 0.1
     intensitySlope: 100

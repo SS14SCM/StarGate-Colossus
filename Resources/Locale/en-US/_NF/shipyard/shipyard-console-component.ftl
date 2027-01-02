@@ -19,6 +19,8 @@ shipyard-console-sale-not-docked = Ship must be docked.
 shipyard-console-sale-organic-aboard = All crew must disembark. {$name} is still aboard.
 # This error message is bad, but if it happens, something awful's happened.
 shipyard-console-sale-invalid-ship = Ship is invalid and cannot be sold.
+# SCM
+shipyard-console-sale-payment-failed = The payment could not be deposited into your account. The shuttle sale was cancelled.
 shipyard-console-sale-unknown-reason = Ship cannot be sold: {$reason}
 shipyard-console-deed-label = Registered Ship:
 shipyard-console-appraisal-label = Shuttle Resale Value (Taxed):{" "}

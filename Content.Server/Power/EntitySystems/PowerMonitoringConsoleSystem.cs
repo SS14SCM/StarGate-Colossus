@@ -27,7 +27,6 @@ internal sealed partial class PowerMonitoringConsoleSystem : SharedPowerMonitori
     // Note: this data does not need to be saved
     private Dictionary<EntityUid, Dictionary<Vector2i, PowerCableChunk>> _gridPowerCableChunks = new();
     private float _updateTimer = 1.0f;
-    private readonly HashSet<PowerState.NodeId> _countedApcNetworks = new(); // SCM
 
     private const float UpdateTime = 1.0f;
     private const float RoguePowerConsumerThreshold = 100000;
@@ -128,34 +127,51 @@ internal sealed partial class PowerMonitoringConsoleSystem : SharedPowerMonitori
 
     private void OnGridSplit(ref GridSplitEvent args)
     {
-        // Collect grids
-        var allGrids = args.NewGrids.ToList();
+        // SCM-start
+        // Discard the old topology. Unmonitored fragments rebuild lazily when a console arrives.
+        var affected = new HashSet<EntityUid>(args.NewGrids) { args.Grid };
+        foreach (var grid in affected)
+            _gridPowerCableChunks.Remove(grid);
 
-        if (!allGrids.Contains(args.Grid))
-            allGrids.Add(args.Grid);
-
-        // Refresh affected power cable grids
-        foreach (var grid in allGrids)
-        {
-            if (!TryComp<MapGridComponent>(grid, out var map))
-                continue;
-
-            RefreshPowerCableGrid(grid, map);
-        }
-
-        // Update power monitoring consoles that stand upon an updated grid
+        var monitored = new Dictionary<EntityUid, MapGridComponent>();
+        var consoles = new Dictionary<EntityUid, List<PowerMonitoringConsoleComponent>>();
         var query = AllEntityQuery<PowerMonitoringConsoleComponent, PowerMonitoringCableNetworksComponent, TransformComponent>();
-        while (query.MoveNext(out var ent, out var entConsole, out var entCableNetworks, out var entXform))
+        while (query.MoveNext(out var uid, out var console, out var networks, out var xform))
         {
-            if (entXform.GridUid == null)
+            if (xform.GridUid is not { } grid || !affected.Contains(grid) || !TryComp<MapGridComponent>(grid, out var map))
                 continue;
 
-            if (!allGrids.Contains(entXform.GridUid.Value))
-                continue;
+            if (monitored.TryAdd(grid, map))
+                _gridPowerCableChunks[grid] = new();
 
-            RefreshPowerMonitoringConsole(ent, entConsole);
-            RefreshPowerMonitoringCableNetworks(ent, entCableNetworks);
+            ResetConsole(console);
+            consoles.GetOrNew(grid).Add(console);
+            Dirty(uid, console);
+            RefreshPowerMonitoringCableNetworks(uid, networks);
         }
+
+        if (monitored.Count == 0)
+            return;
+
+        var cables = AllEntityQuery<CableComponent, TransformComponent>();
+        while (cables.MoveNext(out _, out var cable, out var xform))
+        {
+            if (xform.GridUid is { } grid && monitored.TryGetValue(grid, out var map))
+                AddPowerCable(grid, map, _gridPowerCableChunks[grid], cable, xform);
+        }
+
+        var devices = AllEntityQuery<PowerMonitoringDeviceComponent, TransformComponent>();
+        while (devices.MoveNext(out var uid, out var device, out var xform))
+        {
+            if (xform.GridUid is not { } grid || !consoles.TryGetValue(grid, out var viewers))
+                continue;
+
+            var net = GetNetEntity(uid);
+            var data = GetDeviceMetaData(uid, device, xform);
+            foreach (var viewer in viewers)
+                viewer.PowerMonitoringDeviceMetaData.Add(net, data);
+        }
+        // SCM-end
     }
 
     public void OnCableAnchorStateChanged(EntityUid uid, CableComponent component, CableAnchorStateChangedEvent args)
@@ -292,98 +308,92 @@ internal sealed partial class PowerMonitoringConsoleSystem : SharedPowerMonitori
 
         _updateTimer += frameTime;
 
-        if (_updateTimer >= UpdateTime)
+        // SCM-start
+        if (_updateTimer < UpdateTime)
+            return;
+
+        _updateTimer -= UpdateTime;
+        Dictionary<EntityUid, GridReadings>? readings = null;
+        var query = AllEntityQuery<PowerMonitoringConsoleComponent, TransformComponent>();
+        while (query.MoveNext(out var uid, out var console, out var xform))
         {
-            _updateTimer -= UpdateTime;
+            if (!_userInterfaceSystem.IsUiOpen(uid, PowerMonitoringConsoleUiKey.Key) ||
+                xform.GridUid is not { } grid || !TryComp<MapGridComponent>(grid, out var map))
+                continue;
 
-            var query = AllEntityQuery<PowerMonitoringConsoleComponent>();
-            while (query.MoveNext(out var ent, out var console))
+            readings ??= new();
+            if (!readings.TryGetValue(grid, out var reading))
             {
-                if (!_userInterfaceSystem.IsUiOpen(ent, PowerMonitoringConsoleUiKey.Key))
-                    continue;
-
-                UpdateUIState(ent, console);
-
+                EnsureComp<NavMapComponent>(grid);
+                readings.Add(grid, reading = new GridReadings(map));
             }
+
+            reading.Consoles.Add((uid, console));
+            reading.Entries.GetOrNew(console.FocusGroup);
+        }
+
+        if (readings == null)
+            return;
+
+        // A consumer or a shared APC network contributes once per grid, regardless of console count.
+        var consumers = AllEntityQuery<PowerConsumerComponent, TransformComponent>();
+        while (consumers.MoveNext(out var uid, out var consumer, out var xform))
+        {
+            if (!xform.Anchored || xform.GridUid is not { } grid || !readings.TryGetValue(grid, out var reading) ||
+                HasComp<PowerMonitoringDeviceComponent>(uid))
+                continue;
+
+            reading.Rogue |= consumer.ReceivedPower >= RoguePowerConsumerThreshold;
+            reading.TotalLoads += consumer.DrawRate;
+        }
+
+        var devices = AllEntityQuery<PowerMonitoringDeviceComponent, TransformComponent>();
+        while (devices.MoveNext(out var uid, out var device, out var xform))
+        {
+            if (!xform.Anchored || xform.GridUid is not { } grid || !readings.TryGetValue(grid, out var reading) ||
+                device.IsCollectionMasterOrChild && !device.IsCollectionMaster)
+                continue;
+
+            var stats = GetPowerStats(uid, device, reading.CountedApcNetworks);
+            reading.TotalSources += stats.PowerSupplied;
+            reading.TotalLoads += stats.PowerUsage;
+            reading.TotalBatteryUsage += stats.BatteryUsage;
+
+            if (reading.Entries.TryGetValue(device.Group, out var entries))
+                entries.Add(new PowerMonitoringConsoleEntry(GetNetEntity(uid), device.Group, stats.PowerValue, stats.BatteryLevel));
+        }
+
+        foreach (var (grid, reading) in readings)
+        {
+            foreach (var (uid, console) in reading.Consoles)
+                UpdateUIState(uid, console, grid, reading);
         }
     }
 
-    private void UpdateUIState(EntityUid uid, PowerMonitoringConsoleComponent component)
+    private sealed class GridReadings(MapGridComponent map)
     {
-        var consoleXform = Transform(uid);
+        public readonly MapGridComponent Map = map;
+        public readonly List<(EntityUid, PowerMonitoringConsoleComponent)> Consoles = new();
+        public readonly Dictionary<PowerMonitoringConsoleGroup, List<PowerMonitoringConsoleEntry>> Entries = new();
+        public readonly HashSet<PowerState.NodeId> CountedApcNetworks = new();
+        public bool Rogue;
+        public double TotalLoads;
+        public double TotalSources;
+        public double TotalBatteryUsage;
+    }
 
-        if (consoleXform?.GridUid == null)
-            return;
-
-        var gridUid = consoleXform.GridUid.Value;
-
-        if (!TryComp<MapGridComponent>(gridUid, out var mapGrid))
-            return;
-
-        // The grid must have a NavMapComponent to visualize the map in the UI
-        EnsureComp<NavMapComponent>(gridUid);
-
-        // Initializing data to be send to the client
-        var totalSources = 0d;
-        var totalBatteryUsage = 0d;
-        var totalLoads = 0d;
-        var allEntries = new List<PowerMonitoringConsoleEntry>();
+    private void UpdateUIState(EntityUid uid, PowerMonitoringConsoleComponent component, EntityUid gridUid, GridReadings reading)
+    {
+        var mapGrid = reading.Map;
         var sourcesForFocus = new List<PowerMonitoringConsoleEntry>();
         var loadsForFocus = new List<PowerMonitoringConsoleEntry>();
         var flags = component.Flags;
-        _countedApcNetworks.Clear(); // SCM
-
-        // Reset RoguePowerConsumer flag
         component.Flags &= ~PowerMonitoringFlags.RoguePowerConsumer;
-
-        // Record the load value of all non-tracked power consumers on the same grid as the console
-        var powerConsumerQuery = AllEntityQuery<PowerConsumerComponent, TransformComponent>();
-        while (powerConsumerQuery.MoveNext(out var ent, out var powerConsumer, out var xform))
-        {
-            if (xform.Anchored == false || xform.GridUid != gridUid)
-                continue;
-
-            if (TryComp<PowerMonitoringDeviceComponent>(ent, out var device))
-                continue;
-
-            // Flag an alert if power consumption is ridiculous
-            if (powerConsumer.ReceivedPower >= RoguePowerConsumerThreshold)
-                component.Flags |= PowerMonitoringFlags.RoguePowerConsumer;
-
-            totalLoads += powerConsumer.DrawRate;
-        }
-
+        if (reading.Rogue)
+            component.Flags |= PowerMonitoringFlags.RoguePowerConsumer;
         if (component.Flags != flags)
             Dirty(uid, component);
-
-        // Loop over all tracked devices
-        var powerMonitoringDeviceQuery = AllEntityQuery<PowerMonitoringDeviceComponent, TransformComponent>();
-        while (powerMonitoringDeviceQuery.MoveNext(out var ent, out var device, out var xform))
-        {
-            // Ignore joint, non-master entities
-            if (device.IsCollectionMasterOrChild && !device.IsCollectionMaster)
-                continue;
-
-            if (xform.Anchored == false || xform.GridUid != gridUid)
-                continue;
-
-            // Get the device power stats
-            var powerStats = GetPowerStats(ent, device);
-            //, out var powerSupplied, out var powerUsage, out var batteryUsage);
-
-            // Update all running totals
-            totalSources += powerStats.PowerSupplied;
-            totalLoads += powerStats.PowerUsage;
-            totalBatteryUsage += powerStats.BatteryUsage;
-
-            // Continue on if the device is not in the current focus group
-            if (device.Group != component.FocusGroup)
-                continue;
-
-            // Generate a new console entry with which to populate the UI
-            var entry = new PowerMonitoringConsoleEntry(GetNetEntity(ent), device.Group, powerStats.PowerValue, powerStats.BatteryLevel);
-            allEntries.Add(entry);
-        }
+        // SCM-end
 
         // Update the UI focus data (if applicable)
         if (component.Focus != null)
@@ -437,15 +447,17 @@ internal sealed partial class PowerMonitoringConsoleSystem : SharedPowerMonitori
         _userInterfaceSystem.SetUiState(uid,
             PowerMonitoringConsoleUiKey.Key,
             new PowerMonitoringConsoleBoundInterfaceState
-                (totalSources,
-                totalBatteryUsage,
-                totalLoads,
-                allEntries.ToArray(),
+                // SCM-start
+                (reading.TotalSources,
+                reading.TotalBatteryUsage,
+                reading.TotalLoads,
+                reading.Entries[component.FocusGroup].ToArray(),
+                // SCM-end
                 sourcesForFocus.ToArray(),
                 loadsForFocus.ToArray()));
     }
 
-    private PowerStats GetPowerStats(EntityUid uid, PowerMonitoringDeviceComponent device)
+    private PowerStats GetPowerStats(EntityUid uid, PowerMonitoringDeviceComponent device, HashSet<PowerState.NodeId> countedApcNetworks) // SCM
     {
         var stats = new PowerStats();
 
@@ -490,7 +502,7 @@ internal sealed partial class PowerMonitoringConsoleSystem : SharedPowerMonitori
                 // Records loads attached to APCs
                 // SCM: every APC on a shared LV network reports that network's whole demand, count it once
                 if (device.Group == PowerMonitoringConsoleGroup.APC && battery.Enabled &&
-                    _countedApcNetworks.Add(battery.NetworkBattery.LinkedNetworkDischarging))
+                    countedApcNetworks.Add(battery.NetworkBattery.LinkedNetworkDischarging)) // SCM
                 {
                     stats.PowerUsage += battery.NetworkBattery.LoadingNetworkDemand;
                 }
@@ -509,7 +521,7 @@ internal sealed partial class PowerMonitoringConsoleSystem : SharedPowerMonitori
                 if (childDevice.IsCollectionMaster && childDevice.ChildDevices.ContainsKey(uid))
                     continue;
 
-                var childResult = GetPowerStats(child, childDevice);
+                var childResult = GetPowerStats(child, childDevice, countedApcNetworks); // SCM
 
                 stats.PowerValue += childResult.PowerValue;
                 stats.PowerSupplied += childResult.PowerSupplied;
@@ -935,23 +947,28 @@ internal sealed partial class PowerMonitoringConsoleSystem : SharedPowerMonitori
             if (entXform.GridUid != gridUid)
                 continue;
 
-            var tile = _sharedMapSystem.GetTileRef(gridUid, grid, entXform.Coordinates);
-            var chunkOrigin = SharedMapSystem.GetChunkIndices(tile.GridIndices, ChunkSize);
-
-            if (!allChunks.TryGetValue(chunkOrigin, out var chunk))
-            {
-                chunk = new PowerCableChunk(chunkOrigin);
-                allChunks[chunkOrigin] = chunk;
-            }
-
-            var relative = SharedMapSystem.GetChunkRelative(tile.GridIndices, ChunkSize);
-            var flag = GetFlag(relative);
-
-            chunk.PowerCableData[(int) cable.CableType] |= flag;
+            AddPowerCable(gridUid, grid, allChunks, cable, entXform); // SCM
         }
 
         return allChunks;
     }
+
+    // SCM-start
+    private void AddPowerCable(EntityUid gridUid, MapGridComponent grid, Dictionary<Vector2i, PowerCableChunk> chunks,
+        CableComponent cable, TransformComponent xform)
+    {
+        var tile = _sharedMapSystem.GetTileRef(gridUid, grid, xform.Coordinates);
+        var origin = SharedMapSystem.GetChunkIndices(tile.GridIndices, ChunkSize);
+        if (!chunks.TryGetValue(origin, out var chunk))
+        {
+            chunk = new PowerCableChunk(origin);
+            chunks[origin] = chunk;
+        }
+
+        var relative = SharedMapSystem.GetChunkRelative(tile.GridIndices, ChunkSize);
+        chunk.PowerCableData[(int) cable.CableType] |= GetFlag(relative);
+    }
+    // SCM-end
 
     private void UpdateFocusNetwork(EntityUid uid, PowerMonitoringCableNetworksComponent component, EntityUid gridUid, MapGridComponent grid, List<EntityUid> nodeList)
     {
@@ -980,13 +997,19 @@ internal sealed partial class PowerMonitoringConsoleSystem : SharedPowerMonitori
         Dirty(uid, component);
     }
 
-    private void RefreshPowerMonitoringConsole(EntityUid uid, PowerMonitoringConsoleComponent component)
+    // SCM-start
+    private static void ResetConsole(PowerMonitoringConsoleComponent component)
     {
         component.Focus = null;
         component.FocusGroup = PowerMonitoringConsoleGroup.Generator;
         component.PowerMonitoringDeviceMetaData.Clear();
         component.Flags = 0;
+    }
 
+    private void RefreshPowerMonitoringConsole(EntityUid uid, PowerMonitoringConsoleComponent component)
+    {
+        ResetConsole(component);
+        // SCM-end
         var xform = Transform(uid);
 
         if (xform.GridUid == null)
@@ -1000,31 +1023,33 @@ internal sealed partial class PowerMonitoringConsoleSystem : SharedPowerMonitori
             if (grid != entXform.GridUid)
                 continue;
 
-            var netEntity = GetNetEntity(ent);
-            var name = MetaData(ent).EntityName;
-            var netCoords = GetNetCoordinates(entXform.Coordinates);
-
-            var metaData = new PowerMonitoringDeviceMetaData(name, netCoords, entDevice.Group, entDevice.SpritePath, entDevice.SpriteState);
-
-            if (entDevice.IsCollectionMasterOrChild)
-            {
-                if (!entDevice.IsCollectionMaster)
-                {
-                    metaData.CollectionMaster = GetNetEntity(entDevice.CollectionMaster);
-                }
-
-                else if (entDevice.ChildDevices.Count > 0)
-                {
-                    name = MetaData(ent).EntityPrototype?.Name ?? MetaData(ent).EntityName;
-                    metaData.EntityName = Loc.GetString("power-monitoring-window-object-array", ("name", name), ("count", entDevice.ChildDevices.Count + 1));
-                }
-            }
-
-            component.PowerMonitoringDeviceMetaData.Add(netEntity, metaData);
+            // SCM-start
+            component.PowerMonitoringDeviceMetaData.Add(GetNetEntity(ent), GetDeviceMetaData(ent, entDevice, entXform));
         }
 
         Dirty(uid, component);
     }
+
+    private PowerMonitoringDeviceMetaData GetDeviceMetaData(EntityUid uid, PowerMonitoringDeviceComponent device, TransformComponent xform)
+    {
+        var meta = MetaData(uid);
+        var data = new PowerMonitoringDeviceMetaData(meta.EntityName, GetNetCoordinates(xform.Coordinates),
+            device.Group, device.SpritePath, device.SpriteState);
+
+        if (!device.IsCollectionMasterOrChild)
+            return data;
+
+        if (!device.IsCollectionMaster)
+            data.CollectionMaster = GetNetEntity(device.CollectionMaster);
+        else if (device.ChildDevices.Count > 0)
+        {
+            var name = meta.EntityPrototype?.Name ?? meta.EntityName;
+            data.EntityName = Loc.GetString("power-monitoring-window-object-array", ("name", name), ("count", device.ChildDevices.Count + 1));
+        }
+
+        return data;
+    }
+    // SCM-end
 
     private void RefreshPowerMonitoringCableNetworks(EntityUid uid, PowerMonitoringCableNetworksComponent component)
     {

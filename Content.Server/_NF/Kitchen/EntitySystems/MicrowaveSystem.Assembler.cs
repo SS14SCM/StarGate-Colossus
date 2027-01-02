@@ -7,7 +7,6 @@ using Content.Shared._NF.Kitchen.Components;
 using Content.Shared.FixedPoint;
 using Content.Shared.Kitchen;
 using Content.Shared.Kitchen.Components;
-using Content.Shared.Stacks;
 
 namespace Content.Server.Kitchen.EntitySystems;
 
@@ -29,25 +28,13 @@ public sealed partial class MicrowaveSystem : EntitySystem
         // TODO use lists of Reagent quantities instead of reagent prototype ids.
         foreach (var item in component.Storage.ContainedEntities.ToArray())
         {
-            if (!IsCookIngredientAvailable(component,item)) // SCM
-                continue; // SCM
+            // SCM-start
+            if (!IsCookIngredientAvailable(component, item))
+                continue;
 
-            string? solidID = null;
-            int amountToAdd = 1;
-
-            // If a microwave recipe uses a stacked item, use the default stack prototype id instead of prototype id
-            if (TryComp<StackComponent>(item, out var stackComp))
-            {
-                solidID = _prototype.Index<StackPrototype>(stackComp.StackTypeId).Spawn;
-                amountToAdd = stackComp.Count;
-            }
-            else
-            {
-                var metaData = MetaData(item); //this simply begs for cooking refactor
-                if (metaData.EntityPrototype is not null)
-                    solidID = metaData.EntityPrototype.ID;
-            }
-
+            var solidID = CookSolidPrototype(item, out var stackComp)?.Id;
+            var amountToAdd = stackComp?.Count ?? 1;
+            // SCM-end
             if (solidID is null)
             {
                 continue;

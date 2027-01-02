@@ -1,0 +1,89 @@
+- type: marking
+  id: OniHornShort
+  bodyPart: HeadTop
+  markingCategory: HeadTop
+  speciesRestriction: [Oni]
+  sprites:
+  - sprite: _SCM/Mobs/Customization/Oni/horns.rsi
+    state: short
+
+- type: marking
+  id: OniHornSweptBack
+  bodyPart: HeadTop
+  markingCategory: HeadTop
+  speciesRestriction: [Oni]
+  sprites:
+  - sprite: _SCM/Mobs/Customization/Oni/horns.rsi
+    state: swept_back
+
+- type: marking
+  id: OniHornCurledTips
+  bodyPart: HeadTop
+  markingCategory: HeadTop
+  speciesRestriction: [Oni]
+  sprites:
+  - sprite: _SCM/Mobs/Customization/Oni/horns.rsi
+    state: curled_tips
+
+- type: marking
+  id: OniHornChipped
+  bodyPart: HeadTop
+  markingCategory: HeadTop
+  speciesRestriction: [Oni]
+  sprites:
+  - sprite: _SCM/Mobs/Customization/Oni/horns.rsi
+    state: chipped
+
+- type: marking
+  id: OniHornChippedLeft
+  bodyPart: HeadTop
+  markingCategory: HeadTop
+  speciesRestriction: [Oni]
+  sprites:
+  - sprite: _SCM/Mobs/Customization/Oni/horns.rsi
+    state: chipped_left
+
+- type: marking
+  id: OniHornChippedRight
+  bodyPart: HeadTop
+  markingCategory: HeadTop
+  speciesRestriction: [Oni]
+  sprites:
+  - sprite: _SCM/Mobs/Customization/Oni/horns.rsi
+    state: chipped_right
+
+- type: marking
+  id: OniHornSmallCurls
+  bodyPart: HeadTop
+  markingCategory: HeadTop
+  speciesRestriction: [Oni]
+  sprites:
+  - sprite: _SCM/Mobs/Customization/Oni/horns.rsi
+    state: small_curls
+
+- type: marking
+  id: OniHornAngular
+  bodyPart: HeadTop
+  markingCategory: HeadTop
+  speciesRestriction: [Oni]
+  sprites:
+  - sprite: _SCM/Mobs/Customization/Oni/horns.rsi
+    state: angular
+
+- type: marking
+  id: OniHornHollowpoint
+  bodyPart: HeadTop
+  markingCategory: HeadTop
+  speciesRestriction: [Oni]
+  sprites:
+  - sprite: _SCM/Mobs/Customization/Oni/horns.rsi
+    state: hollowpoint
+
+- type: marking
+  id: OniHornPointed
+  bodyPart: HeadTop
+  markingCategory: HeadTop
+  speciesRestriction: [Oni]
+  sprites:
+  - sprite: _SCM/Mobs/Customization/Oni/horns.rsi
+    state: pointed

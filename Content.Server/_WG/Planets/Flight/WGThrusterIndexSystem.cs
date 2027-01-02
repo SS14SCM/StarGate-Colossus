@@ -33,6 +33,11 @@ public sealed class WGThrusterIndexSystem : EntitySystem
         return _thrusters.GetValueOrDefault(parent);
     }
 
+    // SCM-start
+    // Keep parent iteration allocation-free. Consumers must finish the sweep before moving any engine.
+    internal Dictionary<EntityUid, HashSet<EntityUid>>.Enumerator GetGroups() => _thrusters.GetEnumerator();
+    // SCM-end
+
     private void OnAdd(Entity<ThrusterComponent> ent, ref ComponentAdd args)
     {
         Track(ent, Transform(ent).ParentUid);

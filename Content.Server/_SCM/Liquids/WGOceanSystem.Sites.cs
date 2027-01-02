@@ -8,7 +8,9 @@ using System.Numerics;
 // SCM-start
 using System.Threading.Tasks;
 using Content.Server._SCM.Planets;
+using Content.Server.Parallax;
 using Content.Shared._WG.Liquids;
+using Content.Shared.Parallax.Biomes.Layers;
 using Content.Shared.Paper;
 using Content.Shared.Power;
 using Content.Shared.Shuttles.Components;
@@ -64,7 +66,13 @@ public sealed partial class WGOceanSystem
         // No preload event is coming. Only load the start, the authored islands and the chosen sites.
         Entity<BiomeComponent, MapGridComponent> terrain = (ground, Comp<BiomeComponent>(ground), Comp<MapGridComponent>(ground));
         _biome.WgLoadSiteArea(terrain, sea.LandingCentre.Floored(), new Vector2i(54, 54));
-        _biome.WgLoadStairsLanding(terrain, BeaconPosition(sea, sea.LandingCentre.Floored()));
+        // The trees extend beyond the small footprints loaded for the site grids.
+        var reach = BiomeSystem.NerisIsletRadius + 11;
+        foreach (var offset in sea.IslandOffsets)
+            _biome.WgLoadSiteArea(terrain, (sea.LandingCentre + offset).Floored(), new Vector2i(reach, reach));
+        var shore = new Vector2i(BiomeSystem.NerisShoreReach, BiomeSystem.NerisShoreReach);
+        foreach (var island in OuterIslands(terrain.Comp1))
+            _biome.WgLoadSiteArea(terrain, island.WGIslandCentre.Floored(), shore);
         var radius = TryComp<WGPlanetBoundsComponent>(ground, out var bounds) ? bounds.Radius : args.Surface.Radius;
         // Streamed worlds have no forming phase and must be complete when BuildNetwork returns.
         foreach (var _ in RequiredSites(ground, sea.LandingCentre, radius)) { }
@@ -105,6 +113,9 @@ public sealed partial class WGOceanSystem
 
     private enum SiteStep { Map, Ready }
 
+    private static IEnumerable<BiomeTileLayer> OuterIslands(BiomeComponent biome) =>
+        biome.Layers.OfType<BiomeTileLayer>().Where(layer => layer.SCMIsland != NerisIsland.None);
+
     private IEnumerable<SiteStep> RequiredSites(EntityUid ground, Vector2 centre, float radius)
     {
         // Only the missing grids are retried. The network owns cleanup if a required site still fails.
@@ -144,6 +155,7 @@ public sealed partial class WGOceanSystem
         var below = sea.Other;
         Entity<BiomeComponent, MapGridComponent> terrain = (uid, Comp<BiomeComponent>(uid), grid);
         Entity<BiomeComponent, MapGridComponent> bed = (below, Comp<BiomeComponent>(below), Comp<MapGridComponent>(below));
+        var islands = OuterIslands(terrain.Comp1).ToArray();
 
         // The relay's mapped yard spans [-4,14) x [-5,10). Keep the south gates facing the landing zone.
         if (!HasSite("relay"))
@@ -198,6 +210,27 @@ public sealed partial class WGOceanSystem
             yield return SiteStep.Map;
         }
 
+        foreach (var island in islands)
+        {
+            if (island.SCMIsland is not (NerisIsland.Signal or NerisIsland.Cove))
+                continue;
+            var cove = island.SCMIsland == NerisIsland.Cove;
+            var name = cove ? "cove" : "signal";
+            if (HasSite(name))
+                continue;
+
+            var at = island.WGIslandCentre.Floored();
+            if (cove)
+                at -= new Vector2i(12, 0);
+            // Only the tent and the shore end of the wooden pier need solid ground.
+            if (!Clear(at, cove ? 4 : 5, 3, false))
+                yield break;
+            Place(name, at);
+            yield return SiteStep.Map;
+            if (!HasSite(name))
+                yield break;
+        }
+
         if (!HasSite("relay") || !HasSite("shelter") || !HasSite("pontoon") || !HasSite("habitat") || !HasSite("wreck"))
             yield break;
 
@@ -214,6 +247,8 @@ public sealed partial class WGOceanSystem
         }
 
         WriteDiveLog(sea, dock);
+        if (HasSite("cove") && HasSite("signal"))
+            WriteIslandNotes(sea);
         var record = EnsureComp<WGPlanetPoiComponent>(uid);
         PublishSite(uid, planet.OrbitMap, sea, record, "relay", Location("relay") + new Vector2i(5, 2));
         record.NetworkReady = true;
@@ -241,6 +276,8 @@ public sealed partial class WGOceanSystem
                 var at = from + (Vector2i) (Angle.FromDegrees(bearing).RotateVec(Vector2.UnitX) * r).Rounded();
                 if (from == origin && at.X > origin.X && Math.Abs(at.Y - origin.Y) < 12)
                     continue; // Keep the east pier and its approach clear.
+                if (islands.Any(island => Vector2.DistanceSquared(at, island.WGIslandCentre) < 34 * 34))
+                    continue;
                 if (Depth(at) == depth && Clear(at, width, height, true))
                     return at;
             }
@@ -337,28 +374,55 @@ public sealed partial class WGOceanSystem
         _paper.SetContent((paper, Comp<PaperComponent>(paper)), Loc.GetString("wg-liquids-dive-log-content",
             ("stationBearing", Bearing(station)), ("stationRange", (int) MathF.Round(station.Length())),
             ("wreckBearing", Bearing(wreck)), ("wreckRange", (int) MathF.Round(wreck.Length()))));
+    }
 
-        static int Bearing(Vector2 offset) =>
-            ((int) MathF.Round(MathF.Atan2(offset.X, offset.Y) * 180f / MathF.PI) + 360) % 360;
+    private void WriteIslandNotes(WGOceanLayerComponent sea)
+    {
+        var camp = sea.Sites["signal"];
+        var cove = sea.Sites["cove"];
+        var direction = _transform.GetWorldPosition(camp) - _transform.GetWorldPosition(cove);
+        var log = SpawnAttachedTo("Paper", new EntityCoordinates(cove, -.5f, -.5f));
+        _meta.SetEntityName(log, Loc.GetString("wg-liquids-cove-log"));
+        _paper.SetContent((log, Comp<PaperComponent>(log)), Loc.GetString("wg-liquids-cove-log-content",
+            ("bearing", Bearing(direction)), ("range", (int) MathF.Round(direction.Length()))));
+
+        var note = SpawnAttachedTo("Paper", new EntityCoordinates(camp, .5f, 1.5f));
+        _meta.SetEntityName(note, Loc.GetString("wg-liquids-signal-note"));
+        _paper.SetContent((note, Comp<PaperComponent>(note)), Loc.GetString("wg-liquids-signal-note-content"));
     }
 
     private void OnRelayPowered(Entity<SCMPlanetTransceiverComponent> ent, ref PowerChangedEvent args)
     {
         if (!args.Powered || Transform(ent) is not { Anchored: true, MapUid: { } ground, GridUid: { } relay } ||
-            !TryComp<WGOceanLayerComponent>(ground, out var sea) || sea.Sites.GetValueOrDefault("relay") != relay ||
+            !TryComp<WGOceanLayerComponent>(ground, out var sea) ||
             !TryComp<WGPlanetPoiComponent>(ground, out var record) || !record.NetworkReady ||
             !TryComp<WGPlanetLayerComponent>(ground, out var layer) || !TryGetEntity(layer.Network, out var network) ||
             !TryComp<WGPlanetNetworkComponent>(network, out var planet))
             return;
 
         var orbit = planet.OrbitMap;
+        if (sea.Sites.GetValueOrDefault("signal") == relay)
+        {
+            // The stranded crew's last transmission gives away the survey launch, even without the main relay.
+            PublishKnown("signal");
+            PublishKnown("wreck");
+            return;
+        }
+        if (sea.Sites.GetValueOrDefault("relay") != relay)
+            return;
+
         PublishSite(ground, orbit, sea, record, "relay", _transform.GetWorldPosition(relay).Floored() + new Vector2i(5, 2), true);
-        foreach (var name in new[] { "shelter", "pontoon" })
+        PublishKnown("shelter");
+        PublishKnown("pontoon");
+        PublishKnown("cove");
+        PublishKnown("signal");
+        PublishSite(ground, orbit, sea, record, "beacon", BeaconPosition(sea, sea.LandingCentre.Floored()), true);
+
+        void PublishKnown(string name)
         {
             if (sea.Sites.TryGetValue(name, out var site) && !TerminatingOrDeleted(site))
                 PublishSite(ground, orbit, sea, record, name, _transform.GetWorldPosition(site).Floored(), true);
         }
-        PublishSite(ground, orbit, sea, record, "beacon", BeaconPosition(sea, sea.LandingCentre.Floored()), true);
     }
 
     private void PublishSite(EntityUid ground, EntityUid orbit, WGOceanLayerComponent sea, WGPlanetPoiComponent record,

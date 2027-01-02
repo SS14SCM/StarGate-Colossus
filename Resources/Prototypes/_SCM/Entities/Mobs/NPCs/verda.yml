@@ -1,0 +1,477 @@
+# Adapted from WolfGate's Planets/Life/verda_mobs.yml and Hunting/hunting.yml.
+# Put the behaviour first so the animal's usual station faction and AI do not carry over.
+- type: entity
+  id: SCMVerdaWildlifeBase
+  abstract: true
+  components:
+  - type: NPCRetaliation
+    attackMemoryLength: 10
+  - type: Tag
+    tags: [] # No DoorBumpOpener inside settlements.
+  - type: MobPrice
+    price: 0
+
+- type: entity
+  id: SCMVerdaHerbivoreBase
+  abstract: true
+  parent: SCMVerdaWildlifeBase
+  components:
+  - type: NpcFactionMember
+    factions: [SCMVerdaHerbivore]
+  - type: HTN
+    rootTask:
+      task: SCMVerdaHerbivoreCompound
+
+- type: entity
+  id: SCMVerdaDefensiveBase
+  abstract: true
+  parent: SCMVerdaHerbivoreBase
+  components:
+  - type: HTN
+    rootTask:
+      task: SCMVerdaDefensiveCompound
+
+- type: entity
+  id: SCMVerdaPredatorBase
+  abstract: true
+  parent: SCMVerdaWildlifeBase
+  components:
+  - type: NpcFactionMember
+    factions: [SCMVerdaPredator]
+  - type: HTN
+    rootTask:
+      task: SCMVerdaPredatorCompound
+
+# The six game sprites share the same two states.
+- type: entity
+  id: SCMVerdaGameBase
+  abstract: true
+  parent: SimpleMobBase
+  components:
+  - type: Sprite
+    layers:
+    - map: [ "enum.DamageStateVisualLayers.Base" ]
+      state: alive
+  - type: DamageStateVisuals
+    states:
+      Alive:
+        Base: alive
+      Critical:
+        Base: dead
+      Dead:
+        Base: dead
+
+- type: entity
+  id: WGMobVerdaDeer
+  parent: [SCMVerdaHerbivoreBase, MobReindeerBuck]
+  components:
+  - type: Sprite
+    color: "#d6f0b0"
+  - type: MobThresholds
+    thresholds:
+      0: Alive
+      100: Dead
+  - type: MovementSpeedModifier
+    baseWalkSpeed: 3
+    baseSprintSpeed: 5.5
+  - type: Butcherable
+    spawned:
+    - id: SCMFoodMeatGame
+      amount: 4
+
+- type: entity
+  id: WGMobVerdaDoe
+  parent: [SCMVerdaHerbivoreBase, MobReindeerDoe]
+  components:
+  - type: Sprite
+    color: "#d6f0b0"
+  - type: MobThresholds
+    thresholds:
+      0: Alive
+      80: Dead
+  - type: MovementSpeedModifier
+    baseWalkSpeed: 3
+    baseSprintSpeed: 5.5
+  - type: Butcherable
+    spawned:
+    - id: SCMFoodMeatGame
+      amount: 3
+
+- type: entity
+  id: SCMVerdaSnowDoe
+  parent: WGMobVerdaDoe
+  components:
+  - type: Sprite
+    color: "#bfdcff"
+  - type: Temperature
+    coldDamageThreshold: 0
+
+- type: entity
+  id: WGMobVerdaDeerCharger
+  parent: [SCMVerdaPredatorBase, MobReindeerBuck]
+  components:
+  - type: Sprite
+    color: "#e8c78a"
+  - type: MobThresholds
+    thresholds:
+      0: Alive
+      100: Dead
+  - type: MovementSpeedModifier
+    baseWalkSpeed: 3.5
+    baseSprintSpeed: 6
+  - type: MeleeWeapon
+    attackRate: 1.5
+    animation: WeaponArcThrust
+    damage:
+      types:
+        Piercing: 14
+        Blunt: 6
+  - type: Butcherable
+    spawned:
+    - id: SCMFoodMeatGame
+      amount: 4
+
+- type: entity
+  id: WGMobVerdaDeerTwoHeaded
+  parent: WGMobVerdaDeerCharger
+  components:
+  - type: Sprite
+    scale: 1.15, 1.15
+    color: "#ffffff"
+    layers:
+    - map: [ "enum.DamageStateVisualLayers.Base" ]
+      state: reindeer_buck
+      sprite: _SCM/Mobs/Animals/Verda/mutant_deer_buck.rsi
+  - type: MobThresholds
+    thresholds:
+      0: Alive
+      150: Dead
+  - type: Stamina
+    critThreshold: 180
+  - type: MeleeWeapon
+    damage:
+      types:
+        Piercing: 22
+        Blunt: 10
+  - type: Butcherable
+    spawned:
+    - id: FoodMeatRotten
+      amount: 2
+
+- type: entity
+  id: SCMVerdaFox
+  parent: [SCMVerdaHerbivoreBase, MobFox]
+  components:
+  - type: MobThresholds
+    thresholds:
+      0: Alive
+      40: Dead
+  - type: Butcherable
+    spawned:
+    - id: SCMFoodMeatGame
+      amount: 2
+
+- type: entity
+  id: SCMVerdaLizard
+  parent: [SCMVerdaHerbivoreBase, MobLizard]
+  components:
+  - type: MobThresholds
+    thresholds:
+      0: Alive
+      12: Dead
+
+- type: entity
+  id: SCMVerdaBee
+  parent: [SCMVerdaDefensiveBase, MobBee]
+  components:
+  - type: Tag
+    tags: [Bee, Trash]
+  - type: MeleeWeapon
+    damage:
+      types:
+        Piercing: 2
+
+- type: entity
+  id: SCMVerdaSnake
+  parent: [SCMVerdaDefensiveBase, MobSnake]
+  components:
+  - type: MobThresholds
+    thresholds:
+      0: Alive
+      20: Dead
+  - type: MeleeWeapon
+    damage:
+      types:
+        Piercing: 5
+
+- type: entity
+  id: SCMVerdaFrog
+  parent: [SCMVerdaHerbivoreBase, MobFrog]
+  components:
+  - type: MobThresholds
+    thresholds:
+      0: Alive
+      10: Dead
+
+- type: entity
+  id: SCMVerdaCrab
+  parent: [SCMVerdaHerbivoreBase, MobCrab]
+  components:
+  - type: MobThresholds
+    thresholds:
+      0: Alive
+      16: Dead
+
+- type: entity
+  id: WGGameBadger
+  parent: [SCMVerdaHerbivoreBase, SCMVerdaGameBase]
+  components:
+  - type: Sprite
+    sprite: _SCM/Mobs/Animals/Verda/badger.rsi
+  - type: MobThresholds
+    thresholds:
+      0: Alive
+      40: Dead
+  - type: MovementSpeedModifier
+    baseWalkSpeed: 1.93
+    baseSprintSpeed: 3.5
+  - type: Butcherable
+    spawned:
+    - id: SCMFoodMeatGame
+      amount: 2
+
+- type: entity
+  id: WGGameSaigaBuck
+  parent: [SCMVerdaHerbivoreBase, SCMVerdaGameBase]
+  components:
+  - type: Sprite
+    sprite: _SCM/Mobs/Animals/Verda/saigabuck.rsi
+  - type: MobThresholds
+    thresholds:
+      0: Alive
+      75: Dead
+  - type: MovementSpeedModifier
+    baseWalkSpeed: 3.03
+    baseSprintSpeed: 5.5
+  - type: Butcherable
+    spawned:
+    - id: SCMFoodMeatGame
+      amount: 3
+
+- type: entity
+  id: WGGameRaccoon
+  parent: [SCMVerdaHerbivoreBase, SCMVerdaGameBase]
+  components:
+  - type: Sprite
+    sprite: _SCM/Mobs/Animals/Verda/raccoon.rsi
+  - type: MobThresholds
+    thresholds:
+      0: Alive
+      30: Dead
+  - type: MovementSpeedModifier
+    baseWalkSpeed: 2.48
+    baseSprintSpeed: 4.5
+  - type: Butcherable
+    spawned:
+    - id: SCMFoodMeatGame
+      amount: 1
+
+- type: entity
+  id: WGGameBobcat
+  parent: [SCMVerdaPredatorBase, SCMVerdaGameBase]
+  components:
+  - type: Sprite
+    sprite: _SCM/Mobs/Animals/Verda/bobcat.rsi
+  - type: MobThresholds
+    thresholds:
+      0: Alive
+      45: Dead
+  - type: MovementSpeedModifier
+    baseWalkSpeed: 2.48
+    baseSprintSpeed: 4.5
+  - type: MeleeWeapon
+    animation: WeaponArcClaw
+    damage:
+      types:
+        Slash: 7
+  - type: Butcherable
+    spawned:
+    - id: SCMFoodMeatGame
+      amount: 2
+
+- type: entity
+  id: WGGameDirebear
+  parent: [SCMVerdaPredatorBase, SCMVerdaGameBase]
+  components:
+  - type: Sprite
+    sprite: _SCM/Mobs/Animals/Verda/direbear.rsi
+  - type: MobThresholds
+    thresholds:
+      0: Alive
+      220: Dead
+  - type: MovementSpeedModifier
+    baseWalkSpeed: 2.09
+    baseSprintSpeed: 3.8
+  - type: MeleeWeapon
+    animation: WeaponArcClaw
+    damage:
+      types:
+        Slash: 18
+  - type: Butcherable
+    spawned:
+    - id: SCMFoodMeatGame
+      amount: 6
+
+- type: entity
+  id: WGGameMossback
+  parent: [SCMVerdaPredatorBase, SCMVerdaGameBase]
+  components:
+  - type: Sprite
+    sprite: _SCM/Mobs/Animals/Verda/mossback.rsi
+  - type: MobThresholds
+    thresholds:
+      0: Alive
+      60: Dead
+  - type: MovementSpeedModifier
+    baseWalkSpeed: 1.65
+    baseSprintSpeed: 3
+  - type: MeleeWeapon
+    animation: WeaponArcClaw
+    damage:
+      types:
+        Slash: 8
+  - type: Butcherable
+    spawned:
+    - id: FoodMeatCrab
+      amount: 3
+
+# Reuse the rat art without inheriting station ghost roles, wearable mice or king actions.
+- type: entity
+  id: WGMobVerdaScarRat
+  parent: [SCMVerdaPredatorBase, SimpleMobBase]
+  components:
+  - type: Sprite
+    drawdepth: SmallMobs
+    sprite: Mobs/Animals/mouse.rsi
+    color: "#b4d8a0"
+    layers:
+    - map: [ "enum.DamageStateVisualLayers.Base", "movement" ]
+      state: mouse-0
+  - type: SpriteMovement
+    movementLayers:
+      movement:
+        state: mouse-moving-0
+    noMovementLayers:
+      movement:
+        state: mouse-0
+  - type: DamageStateVisuals
+    states:
+      Alive:
+        Base: mouse-0
+      Critical:
+        Base: dead-0
+      Dead:
+        Base: splat-0
+  - type: Fixtures
+    fixtures:
+      fix1:
+        shape: !type:PhysShapeCircle
+          radius: 0.2
+        density: 100
+        mask: [SmallMobMask]
+        layer: [SmallMobLayer]
+  - type: MobThresholds
+    thresholds:
+      0: Alive
+      35: Dead
+  - type: MovementSpeedModifier
+    baseWalkSpeed: 3
+    baseSprintSpeed: 5
+  - type: MeleeWeapon
+    attackRate: 1.2
+    damage:
+      types:
+        Piercing: 3
+        Slash: 3
+  - type: Butcherable
+    spawned:
+    - id: FoodMeatRat
+
+- type: entity
+  id: WGMobVerdaRatKing
+  parent: [SCMVerdaPredatorBase, SimpleMobBase]
+  components:
+  - type: Sprite
+    drawdepth: SmallMobs
+    sprite: Mobs/Animals/regalrat.rsi
+    color: "#b4d8a0"
+    layers:
+    - map: [ "enum.DamageStateVisualLayers.Base" ]
+      state: regalrat
+    - map: [ "enum.DamageStateVisualLayers.BaseUnshaded" ]
+      state: eyes
+      shader: unshaded
+  - type: DamageStateVisuals
+    states:
+      Alive:
+        Base: regalrat
+        BaseUnshaded: eyes
+      Critical:
+        Base: critical
+      Dead:
+        Base: dead
+  - type: MobThresholds
+    thresholds:
+      0: Alive
+      250: Dead
+  - type: MovementSpeedModifier
+    baseWalkSpeed: 3
+    baseSprintSpeed: 5
+  - type: MeleeWeapon
+    animation: WeaponArcClaw
+    damage:
+      types:
+        Slash: 12
+        Piercing: 8
+  - type: Butcherable
+    spawned:
+    - id: FoodMeatRat
+      amount: 3
+
+- type: entity
+  id: WGMobVerdaFrostBear
+  parent: [SCMVerdaPredatorBase, SimpleMobBase]
+  components:
+  - type: Sprite
+    sprite: _SCM/Mobs/Animals/Verda/frost_bear.rsi
+    layers:
+    - map: [ "enum.DamageStateVisualLayers.Base" ]
+      state: bear
+    - map: [ "enum.DamageStateVisualLayers.BaseUnshaded" ]
+      state: glow
+      shader: unshaded
+  - type: DamageStateVisuals
+    states:
+      Alive:
+        Base: bear
+        BaseUnshaded: glow
+      Critical:
+        Base: bear_dead
+      Dead:
+        Base: bear_dead
+  - type: MobThresholds
+    thresholds:
+      0: Alive
+      130: Dead
+  - type: Temperature
+    coldDamageThreshold: 0
+  - type: MeleeWeapon
+    animation: WeaponArcClaw
+    damage:
+      types:
+        Blunt: 6
+        Slash: 12
+  - type: Butcherable
+    spawned:
+    - id: SCMFoodMeatGame
+      amount: 5

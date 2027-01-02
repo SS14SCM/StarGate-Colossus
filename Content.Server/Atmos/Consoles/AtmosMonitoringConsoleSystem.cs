@@ -15,6 +15,7 @@ using Robust.Server.GameObjects;
 using Robust.Shared.Map;
 using Robust.Shared.Map.Components;
 using Robust.Shared.Timing;
+using Robust.Shared.Utility; // SCM
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using Content.Shared.DeviceNetwork.Components;
@@ -33,6 +34,16 @@ public sealed partial class AtmosMonitoringConsoleSystem : SharedAtmosMonitoring
     private Dictionary<EntityUid, Dictionary<Vector2i, AtmosPipeChunk>> _gridAtmosPipeChunks = new();
     private float _updateTimer = 1.0f;
 
+    // SCM-start
+    private static readonly Enum UiKey = AtmosMonitoringConsoleUiKey.Key;
+
+    // An anchored sensor is always a direct child of its grid. Check anchoring when reading it,
+    // so loosening and refastening a sensor on the same grid needs no index update.
+    private readonly Dictionary<EntityUid, HashSet<EntityUid>> _sensorsByParent = new();
+    private readonly Dictionary<EntityUid, AtmosMonitoringConsoleBoundInterfaceState> _readings = new();
+    private readonly List<AtmosMonitoringConsoleEntry> _entries = new();
+    // SCM-end
+
     // Constants
     private const float UpdateTime = 1.0f;
     private const int ChunkSize = 4;
@@ -46,6 +57,12 @@ public sealed partial class AtmosMonitoringConsoleSystem : SharedAtmosMonitoring
         SubscribeLocalEvent<AtmosMonitoringConsoleComponent, AnchorStateChangedEvent>(OnConsoleAnchorChanged);
         SubscribeLocalEvent<AtmosMonitoringConsoleComponent, EntParentChangedMessage>(OnConsoleParentChanged);
 
+        // SCM-start
+        SubscribeLocalEvent<GasPipeSensorComponent, ComponentStartup>(OnSensorStartup);
+        SubscribeLocalEvent<GasPipeSensorComponent, ComponentShutdown>(OnSensorShutdown);
+        SubscribeLocalEvent<GasPipeSensorComponent, EntParentChangedMessage>(OnSensorParentChanged);
+        // SCM-end
+
         // Tracked device events
         SubscribeLocalEvent<AtmosMonitoringConsoleDeviceComponent, NodeGroupsRebuilt>(OnEntityNodeGroupsRebuilt);
         SubscribeLocalEvent<AtmosMonitoringConsoleDeviceComponent, AtmosPipeColorChangedEvent>(OnEntityPipeColorChanged);
@@ -57,6 +74,41 @@ public sealed partial class AtmosMonitoringConsoleSystem : SharedAtmosMonitoring
     }
 
     #region Event handling
+
+    // SCM-start
+    private void OnSensorStartup(Entity<GasPipeSensorComponent> ent, ref ComponentStartup args)
+    {
+        TrackSensor(ent, Transform(ent).ParentUid);
+    }
+
+    private void OnSensorShutdown(Entity<GasPipeSensorComponent> ent, ref ComponentShutdown args)
+    {
+        UntrackSensor(ent, Transform(ent).ParentUid);
+    }
+
+    private void OnSensorParentChanged(Entity<GasPipeSensorComponent> ent, ref EntParentChangedMessage args)
+    {
+        if (!ent.Comp.Running)
+            return;
+
+        if (args.OldParent is { } old)
+            UntrackSensor(ent, old);
+
+        TrackSensor(ent, args.Transform.ParentUid);
+    }
+
+    private void TrackSensor(EntityUid uid, EntityUid parent)
+    {
+        if (parent.IsValid())
+            _sensorsByParent.GetOrNew(parent).Add(uid);
+    }
+
+    private void UntrackSensor(EntityUid uid, EntityUid parent)
+    {
+        if (_sensorsByParent.TryGetValue(parent, out var sensors) && sensors.Remove(uid) && sensors.Count == 0)
+            _sensorsByParent.Remove(parent);
+    }
+    // SCM-end
 
     private void OnConsoleInit(EntityUid uid, AtmosMonitoringConsoleComponent component, ComponentInit args)
     {
@@ -91,33 +143,20 @@ public sealed partial class AtmosMonitoringConsoleSystem : SharedAtmosMonitoring
 
     private void OnGridSplit(ref GridSplitEvent args)
     {
-        // Collect grids
-        var allGrids = args.NewGrids.ToList();
+        // SCM-start
+        var grids = new Dictionary<EntityUid, MapGridComponent>(args.NewGrids.Length + 1);
+        if (TryComp<MapGridComponent>(args.Grid, out var original))
+            grids[args.Grid] = original;
 
-        if (!allGrids.Contains(args.Grid))
-            allGrids.Add(args.Grid);
-
-        // Rebuild the pipe networks on the affected grids
-        foreach (var ent in allGrids)
+        foreach (var uid in args.NewGrids)
         {
-            if (!TryComp<MapGridComponent>(ent, out var grid))
-                continue;
-
-            RebuildAtmosPipeGrid(ent, grid);
+            if (TryComp<MapGridComponent>(uid, out var grid))
+                grids[uid] = grid;
         }
 
-        // Update atmos monitoring consoles that stand upon an updated grid
-        var query = AllEntityQuery<AtmosMonitoringConsoleComponent, TransformComponent>();
-        while (query.MoveNext(out var ent, out var entConsole, out var entXform))
-        {
-            if (entXform.GridUid == null)
-                continue;
-
-            if (!allGrids.Contains(entXform.GridUid.Value))
-                continue;
-
-            InitializeAtmosMonitoringConsole(ent, entConsole);
-        }
+        if (grids.Count > 0)
+            RebuildAtmosPipeGrids(grids);
+        // SCM-end
     }
 
     #endregion
@@ -130,62 +169,55 @@ public sealed partial class AtmosMonitoringConsoleSystem : SharedAtmosMonitoring
 
         _updateTimer += frameTime;
 
-        if (_updateTimer >= UpdateTime)
-        {
-            _updateTimer -= UpdateTime;
+        // SCM-start
+        if (_updateTimer < UpdateTime)
+            return;
 
-            var query = AllEntityQuery<AtmosMonitoringConsoleComponent, TransformComponent>();
-            while (query.MoveNext(out var ent, out var entConsole, out var entXform))
+        _updateTimer -= UpdateTime;
+
+        // Share only the snapshot for this refresh. Gas, power and labels can change between updates.
+        _readings.Clear();
+        var query = AllEntityQuery<AtmosMonitoringConsoleComponent, TransformComponent>();
+        while (query.MoveNext(out var uid, out _, out var xform))
+        {
+            if (xform.GridUid is not { } grid || !_userInterfaceSystem.IsUiOpen(uid, UiKey))
+                continue;
+
+            if (!_readings.TryGetValue(grid, out var state))
             {
-                if (entXform?.GridUid == null)
+                if (!HasComp<MapGridComponent>(grid) || !HasComp<GridAtmosphereComponent>(grid))
                     continue;
 
-                UpdateUIState(ent, entConsole, entXform);
+                EnsureComp<NavMapComponent>(grid);
+                state = ReadSensors(grid);
+                _readings.Add(grid, state);
+            }
+
+            _userInterfaceSystem.SetUiState(uid, UiKey, state);
+        }
+
+        // Drop the last grid's gas data even if no console is opened again.
+        _entries.Clear();
+    }
+
+    private AtmosMonitoringConsoleBoundInterfaceState ReadSensors(EntityUid grid)
+    {
+        _entries.Clear();
+        if (_sensorsByParent.TryGetValue(grid, out var sensors))
+        {
+            foreach (var sensor in sensors)
+            {
+                if (!TryComp(sensor, out TransformComponent? xform) || !xform.Anchored || xform.GridUid != grid)
+                    continue;
+
+                if (CreateAtmosMonitoringConsoleEntry(sensor, xform) is { } entry)
+                    _entries.Add(entry);
             }
         }
+
+        return new AtmosMonitoringConsoleBoundInterfaceState(_entries.ToArray());
     }
-
-    public void UpdateUIState
-        (EntityUid uid,
-        AtmosMonitoringConsoleComponent component,
-        TransformComponent xform)
-    {
-        if (!_userInterfaceSystem.IsUiOpen(uid, AtmosMonitoringConsoleUiKey.Key))
-            return;
-
-        var gridUid = xform.GridUid!.Value;
-
-        if (!TryComp<MapGridComponent>(gridUid, out var mapGrid))
-            return;
-
-        if (!TryComp<GridAtmosphereComponent>(gridUid, out var atmosphere))
-            return;
-
-        // The grid must have a NavMapComponent to visualize the map in the UI
-        EnsureComp<NavMapComponent>(gridUid);
-
-        // Gathering data to be send to the client
-        var atmosNetworks = new List<AtmosMonitoringConsoleEntry>();
-        var query = AllEntityQuery<GasPipeSensorComponent, TransformComponent>();
-
-        while (query.MoveNext(out var ent, out var entSensor, out var entXform))
-        {
-            if (entXform?.GridUid != xform.GridUid)
-                continue;
-
-            if (!entXform.Anchored)
-                continue;
-
-            var entry = CreateAtmosMonitoringConsoleEntry(ent, entXform);
-
-            if (entry != null)
-                atmosNetworks.Add(entry.Value);
-        }
-
-        // Set the UI state
-        _userInterfaceSystem.SetUiState(uid, AtmosMonitoringConsoleUiKey.Key,
-            new AtmosMonitoringConsoleBoundInterfaceState(atmosNetworks.ToArray()));
-    }
+    // SCM-end
 
     private AtmosMonitoringConsoleEntry? CreateAtmosMonitoringConsoleEntry(EntityUid uid, TransformComponent xform)
     {
@@ -250,19 +282,40 @@ public sealed partial class AtmosMonitoringConsoleSystem : SharedAtmosMonitoring
         return entry;
     }
 
-    private Dictionary<NetEntity, AtmosDeviceNavMapData> GetAllAtmosDeviceNavMapData(EntityUid gridUid)
+    // SCM-start
+    private void RefreshConsoleDevices(Dictionary<EntityUid, List<Entity<AtmosMonitoringConsoleComponent>>> byGrid)
     {
-        var atmosDeviceNavMapData = new Dictionary<NetEntity, AtmosDeviceNavMapData>();
+        if (byGrid.Count == 0)
+            return;
 
-        var query = AllEntityQuery<AtmosMonitoringConsoleDeviceComponent, TransformComponent>();
-        while (query.MoveNext(out var ent, out var entComponent, out var entXform))
+        // Each console owns its device dictionary. Later removal events dirty each affected console separately.
+        foreach (var consoles in byGrid.Values)
         {
-            if (TryGetAtmosDeviceNavMapData(ent, entComponent, entXform, gridUid, out var data))
-                atmosDeviceNavMapData.Add(data.Value.NetEntity, data.Value);
+            foreach (var console in consoles)
+                console.Comp.AtmosDevices = new();
         }
 
-        return atmosDeviceNavMapData;
+        var query = AllEntityQuery<AtmosMonitoringConsoleDeviceComponent, TransformComponent>();
+        while (query.MoveNext(out var uid, out var device, out var xform))
+        {
+            if (xform.GridUid is not { } grid || !byGrid.TryGetValue(grid, out var consoles) ||
+                !TryGetAtmosDeviceNavMapData(uid, device, xform, grid, out var data))
+                continue;
+
+            foreach (var console in consoles)
+                console.Comp.AtmosDevices.Add(data.Value.NetEntity, data.Value);
+        }
+
+        foreach (var (grid, consoles) in byGrid)
+        {
+            foreach (var console in consoles)
+            {
+                console.Comp.AtmosPipeChunks = _gridAtmosPipeChunks[grid];
+                Dirty(console.Owner, console.Comp);
+            }
+        }
     }
+    // SCM-end
 
     private bool TryGetAtmosDeviceNavMapData
         (EntityUid uid,
@@ -296,47 +349,43 @@ public sealed partial class AtmosMonitoringConsoleSystem : SharedAtmosMonitoring
 
     #region Pipe net functions
 
-    private void RebuildAtmosPipeGrid(EntityUid gridUid, MapGridComponent grid)
+    // SCM-start
+    private void RebuildAtmosPipeGrids(Dictionary<EntityUid, MapGridComponent> grids)
     {
-        var allChunks = new Dictionary<Vector2i, AtmosPipeChunk>();
+        foreach (var gridUid in grids.Keys)
+            _gridAtmosPipeChunks[gridUid] = new();
 
-        // Adds all atmos pipes to the nav map via bit mask chunks
         var queryPipes = AllEntityQuery<AtmosPipeColorComponent, NodeContainerComponent, TransformComponent>();
         while (queryPipes.MoveNext(out var ent, out var entAtmosPipeColor, out var entNodeContainer, out var entXform))
         {
-            if (entXform.GridUid != gridUid)
+            if (!entXform.Anchored || entXform.GridUid is not { } gridUid || !grids.TryGetValue(gridUid, out var grid))
                 continue;
 
-            if (!entXform.Anchored)
-                continue;
-
+            var allChunks = _gridAtmosPipeChunks[gridUid];
             var tile = _sharedMapSystem.GetTileRef(gridUid, grid, entXform.Coordinates);
             var chunkOrigin = SharedMapSystem.GetChunkIndices(tile.GridIndices, ChunkSize);
             var relative = SharedMapSystem.GetChunkRelative(tile.GridIndices, ChunkSize);
 
             if (!allChunks.TryGetValue(chunkOrigin, out var chunk))
             {
-                chunk = new AtmosPipeChunk(chunkOrigin);
+                chunk = new AtmosPipeChunk(chunkOrigin) { LastUpdate = _gameTiming.CurTick };
                 allChunks[chunkOrigin] = chunk;
             }
 
             UpdateAtmosPipeChunk(ent, entNodeContainer, entAtmosPipeColor, GetTileIndex(relative), ref chunk);
         }
 
-        // Add or update the chunks on the associated grid
-        _gridAtmosPipeChunks[gridUid] = allChunks;
-
-        // Update the consoles that are on the same grid
+        var consoles = new Dictionary<EntityUid, List<Entity<AtmosMonitoringConsoleComponent>>>();
         var queryConsoles = AllEntityQuery<AtmosMonitoringConsoleComponent, TransformComponent>();
-        while (queryConsoles.MoveNext(out var ent, out var entConsole, out var entXform))
+        while (queryConsoles.MoveNext(out var ent, out var console, out var xform))
         {
-            if (gridUid != entXform.GridUid)
-                continue;
-
-            entConsole.AtmosPipeChunks = allChunks;
-            Dirty(ent, entConsole);
+            if (xform.GridUid is { } gridUid && grids.ContainsKey(gridUid))
+                consoles.GetOrNew(gridUid).Add((ent, console));
         }
+
+        RefreshConsoleDevices(consoles);
     }
+    // SCM-end
 
     private void RebuildSingleTileOfPipeNetwork(EntityUid gridUid, MapGridComponent grid, EntityCoordinates coords)
     {
@@ -471,18 +520,12 @@ public sealed partial class AtmosMonitoringConsoleSystem : SharedAtmosMonitoring
         if (!TryComp<MapGridComponent>(grid, out var map))
             return;
 
-        component.AtmosDevices = GetAllAtmosDeviceNavMapData(grid);
-
-        if (!_gridAtmosPipeChunks.TryGetValue(grid, out var chunks))
-        {
-            RebuildAtmosPipeGrid(grid, map);
-        }
-
+        // SCM-start
+        if (!_gridAtmosPipeChunks.ContainsKey(grid))
+            RebuildAtmosPipeGrids(new() { [grid] = map });
         else
-        {
-            component.AtmosPipeChunks = chunks;
-            Dirty(uid, component);
-        }
+            RefreshConsoleDevices(new() { [grid] = [(uid, component)] });
+        // SCM-end
     }
 
     private void InitializeAtmosMonitoringDevice(EntityUid uid, AtmosMonitoringConsoleDeviceComponent component)

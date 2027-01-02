@@ -457,16 +457,11 @@ public sealed partial class ShipyardSystem : SharedShipyardSystem
         return true;
     }
 
-    /// <summary>
-    /// Checks a shuttle to make sure that it is docked to the given station, and that there are no lifeforms aboard. Then it teleports tagged items on top of the console, appraises the grid, outputs to the server log, and deletes the grid
-    /// </summary>
-    /// <param name="stationUid">The ID of the station that the shuttle is docked to</param>
-    /// <param name="shuttleUid">The grid ID of the shuttle to be appraised and sold</param>
-    /// <param name="consoleUid">The ID of the console being used to sell the ship</param>
-    public ShipyardSaleResult TrySellShuttle(EntityUid stationUid, EntityUid shuttleUid, EntityUid consoleUid, out int bill)
+    // SCM-start
+    private ShipyardSaleResult ValidateShuttleSale(EntityUid stationUid, EntityUid shuttleUid)
     {
-        ShipyardSaleResult result = new ShipyardSaleResult();
-        bill = 0;
+        var result = new ShipyardSaleResult();
+        // SCM-end
 
         if (!TryComp<StationDataComponent>(stationUid, out var stationGrid)
             || !HasComp<ShuttleComponent>(shuttleUid)
@@ -484,25 +479,7 @@ public sealed partial class ShipyardSystem : SharedShipyardSystem
             return result;
         }
 
-        var gridDocks = _docking.GetDocks(targetGrid.Value);
-        var shuttleDocks = _docking.GetDocks(shuttleUid);
-        var isDocked = false;
-
-        foreach (var shuttleDock in shuttleDocks)
-        {
-            foreach (var gridDock in gridDocks)
-            {
-                if (shuttleDock.Comp.DockedWith == gridDock.Owner)
-                {
-                    isDocked = true;
-                    break;
-                }
-            }
-            if (isDocked)
-                break;
-        }
-
-        if (!isDocked)
+        if (!_docking.AreGridsDocked(shuttleUid, targetGrid.Value)) // SCM
         {
             _sawmill.Warning($"shuttle is not docked to that station");
             result.Error = ShipyardSaleError.Undocked;
@@ -521,35 +498,24 @@ public sealed partial class ShipyardSystem : SharedShipyardSystem
             return result;
         }
 
-        //just yeet and delete for now. Might want to split it into another function later to send back to the shipyard map first to pause for something
-        //also superman 3 moment
-        if (_station.GetOwningStation(shuttleUid) is { Valid: true } shuttleStationUid)
-        {
-            _station.DeleteStation(shuttleStationUid);
-        }
-
-        if (TryComp<ShipyardConsoleComponent>(consoleUid, out var comp))
-        {
-            CleanGrid(shuttleUid, consoleUid);
-        }
-
-        bill = (int)_pricing.AppraiseGrid(shuttleUid, LacksPreserveOnSaleComp);
-
         // SCM-start
-        // -- Удаление большого корабля занимает сотни мс за тик: уводим его на свою карту и разбираем постепенно
+        result.Error = ShipyardSaleError.Success;
+        return result;
+    }
+
+    private void RemoveSoldShuttle(EntityUid shuttleUid, EntityUid consoleUid)
+    {
+        if (_station.GetOwningStation(shuttleUid) is { Valid: true } shuttleStationUid)
+            _station.DeleteStation(shuttleStationUid);
+
+        CleanGrid(shuttleUid, consoleUid);
         _docking.UndockDocks(shuttleUid);
         var saleMap = _map.CreateMap(out _);
         _transform.SetCoordinates(shuttleUid, new EntityCoordinates(saleMap, Vector2.Zero));
         _gradualMapDeletion.QueueDelete(saleMap);
-        // SCM-end
-        _sawmill.Info($"Sold shuttle {shuttleUid} for {bill}");
-
-        // Update all record UI (skip records, no new records)
         _shuttleRecordsSystem.RefreshStateForAll(true);
-
-        result.Error = ShipyardSaleError.Success;
-        return result;
     }
+    // SCM-end
 
     private void CleanGrid(EntityUid grid, EntityUid destination)
     {
