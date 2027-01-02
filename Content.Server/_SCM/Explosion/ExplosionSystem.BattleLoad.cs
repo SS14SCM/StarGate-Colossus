@@ -2,6 +2,7 @@ using Content.Server.Explosion.Components; // SCM
 using Content.Shared._SCM.Performance;
 using Content.Shared.Atmos; // SCM
 using Content.Shared.Explosion;
+using Content.Shared.Explosion.Components; // SCM
 using Content.Shared.Tiles;
 using Robust.Shared.Map;
 using Robust.Shared.Map.Components;
@@ -57,6 +58,7 @@ public sealed partial class ExplosionSystem
         float TileBreakScale,
         int MaxTileBreak,
         bool CanCreateVacuum,
+        bool UseImpactEffect, // SCM
         EntityUid? Cause);
 
     private bool TryQueueMicroExplosion(EntityCoordinates epicenter,
@@ -77,7 +79,7 @@ public sealed partial class ExplosionSystem
             return false;
 
         _microQueue.Enqueue(new MicroExplosion(epicenter, type, totalIntensity, maxTileIntensity, tileBreakScale, // SCM
-            maxTileBreak, canCreateVacuum, cause));
+            maxTileBreak, canCreateVacuum, TryComp<ExplosiveComponent>(cause, out var explosive) && explosive.UseImpactEffect, cause)); // SCM
         return true;
     }
 
@@ -181,7 +183,7 @@ public sealed partial class ExplosionSystem
         if (_microTiles.Count > 0 && !TerminatingOrDeleted(gridUid))
             _map.SetTiles(gridUid, grid, _microTiles);
 
-        if (micro.Proto.FireColor == null)
+        if (!micro.UseImpactEffect && micro.Proto.FireColor == null) // SCM
             _explosionEffect.SpawnEffects(mapPos, 1);
 
         if (CanPlaySmallExplosionSound(mapPos))

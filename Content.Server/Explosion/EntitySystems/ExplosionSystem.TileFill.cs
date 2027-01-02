@@ -127,8 +127,12 @@ public sealed partial class ExplosionSystem
 
         // Is this even a multi-tile explosion?
         if (totalIntensity < stepSize)
-            // Bit anticlimactic. All that set up for nothing....
-            return (1, new List<float> { totalIntensity }, spaceData, gridData, spaceMatrix);
+        {
+            // SCM-start: respect the per-tile cap even when the first step exceeds the entire blast.
+            var intensity = maxIntensity > 0 ? MathF.Min(totalIntensity, maxIntensity) : totalIntensity;
+            return (1, new List<float> { intensity }, spaceData, gridData, spaceMatrix);
+            // SCM-end
+        }
 
         // These variables keep track of the total intensity we have distributed
         List<int> tilesInIteration = new() { 1 };

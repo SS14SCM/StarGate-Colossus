@@ -26,6 +26,7 @@
   name: bullet (12.7x99mm high-explosive)
   components:
   - type: Projectile
+    impactEffect: BulletImpactEffectHot # SCM
     damage:
       types:
         Piercing: 10
@@ -40,6 +41,7 @@
     stackCap: 0.4
   # SCM-end
   - type: Explosive
+    useImpactEffect: true # SCM
     explosionType: Default
     maxIntensity: 2
     intensitySlope: 2

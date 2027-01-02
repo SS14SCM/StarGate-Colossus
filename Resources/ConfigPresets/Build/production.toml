@@ -20,6 +20,22 @@ log_late_msg = false
 # Match the live minimum. At 30 Hz this keeps two physics steps per tick.
 target_minimum_tickrate = 45
 
+# SCM-start
+[atmos]
+space_wind = false
+
+[movement]
+mob_pushing = false
+
+[scm]
+# Required for planetary surfaces and multi-level expeditions.
+zlevels_grid_networks = true
+planet_verda = true
+planet_neris = false
+# Fervidus, Merak and Thrascias. Expedition targets remain available without surfaces.
+planet_networks = false
+# SCM-end
+
 [scm.slow_tick]
 # Include per-system timings in scm_slowtick summary for admins without access to logs.
 profile = true

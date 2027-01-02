@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using Content.Server._FarHorizons.StarSystem;
+using Content.Server._SCM.Salvage; // SCM
 using Content.Server._WG.Planets;
 using Content.Shared.Cargo.Prototypes;
 using Content.Shared.Lathe;
@@ -23,7 +24,7 @@ using Robust.Shared.Prototypes;
 namespace Content.IntegrationTests.Tests._SCM;
 
 // -- Миры включаются cvar'ами без правки кода: scm.planet_networks — Fervidus, Merak и Thrascias, scm.planet_verda и
-// -- scm.planet_neris включают свои планеты отдельно. Без scm.zlevels_grid_networks миров нет, выключенный мир остаётся в секторе декорацией
+// -- scm.planet_neris включают свои планеты отдельно. Без scm.zlevels_grid_networks миров нет, выключенная поверхность не мешает экспедициям
 [TestFixture]
 [TestOf(typeof(WGPlanetNetworkSystem))]
 public sealed class PlanetsSwitchedOffTest
@@ -70,7 +71,7 @@ public sealed class PlanetsSwitchedOffTest
 
             if (enabled)
             {
-                // Every body stays in the sector; only the switched-on ones get a surface, the rest are decorations.
+                // Every body stays in the sector; only the switched-on ones get a surface.
                 Assert.That(system.Planets.Select(planet => planet.Name), Is.EqualTo(AllWorlds));
                 Assert.That(system.Planets[2].Position.Length(), Is.EqualTo(11500).Within(0.1));
                 Assert.That(system.Planets[4].Position.Length(), Is.EqualTo(14500).Within(0.1));
@@ -126,6 +127,44 @@ public sealed class PlanetsSwitchedOffTest
     }
 
     // SCM-start
+    [Test]
+    public async Task VerdaOnlySectorKeepsOtherOrbitsForExpeditions()
+    {
+        await using var pair = await PoolManager.GetServerClient(new PoolSettings { Dirty = true });
+        var server = pair.Server;
+        var map = await pair.CreateTestMap();
+        await server.WaitAssertion(() =>
+        {
+            server.CfgMan.SetCVar(SCMCVars.ZLevelsGridNetworks, true);
+            server.CfgMan.SetCVar(SCMCVars.PlanetVerda, true);
+            server.CfgMan.SetCVar(SCMCVars.PlanetNeris, false);
+            server.CfgMan.SetCVar(SCMCVars.PlanetNetworks, false);
+
+            var entities = server.EntMan;
+            var sector = entities.EnsureComponent<StarSystemMapComponent>(map.MapUid);
+            server.System<StarSystemMapSystem>().SetSystem((map.MapUid, sector), "SystemKyphrus");
+            var registry = server.System<WGPlanetRegistrySystem>();
+            Assert.That(registry.TryGetPlanetByName("Верда", out var verda), Is.True);
+            Assert.That(verda.Comp.Network, Is.Not.Null);
+            Assert.That(entities.HasComponent<SCMExpeditionPlanetComponent>(verda.Owner), Is.False);
+
+            var targets = new List<string>();
+            var query = entities.AllEntityQueryEnumerator<SCMExpeditionPlanetComponent, TransformComponent>();
+            while (query.MoveNext(out var uid, out var target, out var transform))
+            {
+                if (transform.MapUid != map.MapUid)
+                    continue;
+
+                targets.Add(entities.GetComponent<MetaDataComponent>(uid).EntityName);
+                Assert.That(target.Range, Is.EqualTo(2000f));
+                Assert.That(entities.HasComponent<WGSectorPlanetComponent>(uid), Is.False);
+            }
+
+            Assert.That(targets, Is.EquivalentTo(AllWorlds.Where(name => name != "Верда")));
+        });
+        await pair.CleanReturnAsync();
+    }
+
     [Test]
     public async Task VerdanskStationAndBothPlanetNamesResolveOnVerda()
     {

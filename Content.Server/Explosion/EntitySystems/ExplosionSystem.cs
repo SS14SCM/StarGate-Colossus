@@ -400,6 +400,10 @@ public sealed partial class ExplosionSystem : SharedExplosionSystem
         if (addLog) // dont log if already created a separate, more detailed, log.
             _adminLogger.Add(LogType.Explosion, LogImpact.High, $"Explosion ({typeId}) spawned at {epicenter:coordinates} with intensity {totalIntensity} slope {slope}");
 
+        // SCM-start: the projectile may already be deleted when the queue is processed.
+        var useImpactEffect = TryComp<ExplosiveComponent>(cause, out var explosive) && explosive.UseImpactEffect;
+        // SCM-end
+
         // try to combine explosions on the same tile if they are the same type
         foreach (var queued in _queuedExplosions)
         {
@@ -414,6 +418,7 @@ public sealed partial class ExplosionSystem : SharedExplosionSystem
 
             // they are close enough to combine so just add total intensity and prevent queuing another one
             queued.TotalIntensity += totalIntensity;
+            queued.UseImpactEffect &= useImpactEffect; // SCM: a real blast in the group keeps its visuals
             queued.MaxTileIntensity = MathF.Max(queued.MaxTileIntensity, maxTileIntensity); // SCM
             queued.Silent &= silent; // WOLFGATE(Planets): one audible contributor is enough to make the merged blast audible.
             return;
@@ -422,6 +427,7 @@ public sealed partial class ExplosionSystem : SharedExplosionSystem
         var boom = new QueuedExplosion()
         {
             Epicenter = epicenter,
+            UseImpactEffect = useImpactEffect, // SCM
             Proto = type,
             TotalIntensity = totalIntensity,
             Slope = slope,
@@ -466,16 +472,19 @@ public sealed partial class ExplosionSystem : SharedExplosionSystem
             return null;
         // Frontier - Block explosions on safe zone
 
-        var visualEnt = CreateExplosionVisualEntity(pos, queued.Proto.ID, spaceMatrix, spaceData, gridData.Values, iterationIntensity);
-
-        // SCM start: RMC explosion visuals from forky-station #136 for every explosion with the plain fire, ship shells included.
-        // The fire tiles of such an explosion are hidden, so the two animations don't stack. Coloured fire (radioactive, cryo) stays.
-        if (queued.Proto.FireColor == null)
+        // SCM-start
+        EntityUid? visualEnt = null;
+        if (!queued.UseImpactEffect)
         {
-            AddComp<ExplosionHideFireComponent>(visualEnt);
-            _explosionEffect.SpawnEffects(pos, iterationIntensity.Count);
+            visualEnt = CreateExplosionVisualEntity(pos, queued.Proto.ID, spaceMatrix, spaceData, gridData.Values, iterationIntensity);
+            // RMC visuals replace plain fire tiles. Coloured fire retains its overlay.
+            if (queued.Proto.FireColor == null)
+            {
+                AddComp<ExplosionHideFireComponent>(visualEnt.Value);
+                _explosionEffect.SpawnEffects(pos, iterationIntensity.Count);
+            }
         }
-        // SCM end
+        // SCM-end
 
         // WOLFGATE(Planets) START: a silent blast still carves its crater, it just does not shake, push or sound.
         // See QueuedExplosion.Silent. The upstream shake and sound are only re-indented under this guard.
