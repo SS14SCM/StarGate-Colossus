@@ -4,10 +4,9 @@ scm-bio-project-ready = Все необходимые образцы для эт
 scm-bio-project-known = Технология уже изучена или биопроект был завершён ранее.
 scm-bio-project-unavailable = Сервер исследований недоступен или обесточен.
 scm-bio-project-invalid = Нужен свежий выращенный образец с характерными для его вида веществами.
-scm-bio-project-examine = Биопроект: {$name} ({$count}/{$required} образцов). Альтернативная цена исследования: {$cost} очков (обычная {$normal}). Подходящие виды: {$species}. Примените выращенный плод на этом сервере.
+scm-bio-project-examine = {$name}: {$count}/{$required} образцов
 scm-bio-project-complete-verb = Биоанализ: {$name} на {$server} №{$serverId} ({$cost} очк.)
 scm-bio-project-completed = Исследование «{$name}» завершено с использованием биообразцов.
-scm-bio-project-unknown-species = Неизвестный вид
 
 research-technology-scm-bio-thermal-cultivation = Биотермическая культивация
 scm-lathe-thermogel-status = Параметр [color=yellow]тепловыделение[/color] уменьшается при изготовлении с термогелем.

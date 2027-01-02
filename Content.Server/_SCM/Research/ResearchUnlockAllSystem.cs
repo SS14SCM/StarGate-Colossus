@@ -37,7 +37,7 @@ public sealed partial class ResearchUnlockAllSystem : EntitySystem
     private void OnUnlockAll(Entity<ResearchConsoleComponent> ent, ref ConsoleUnlockAllTechnologiesMessage args)
     {
         var discipline = args.Discipline;
-        TryUnlockPlan(ent, args.Actor, discipline?.Id ?? "all disciplines",
+        TryUnlockPlan(ent, args.Actor, args.Server, args.QuotedCost, discipline?.Id ?? "all disciplines",
             database => ResearchUnlockAll.Plan(_prototypes, database.UnlockedTechnologies.Select(t => t.Id).ToList(), database.SupportedDisciplines.Select(d => d.Id).ToList(), discipline));
     }
 
@@ -46,7 +46,7 @@ public sealed partial class ResearchUnlockAllSystem : EntitySystem
         if (!_prototypes.TryIndex(args.Technology, out var technology))
             return;
 
-        TryUnlockPlan(ent, args.Actor, $"{technology.ID} with prerequisites",
+        TryUnlockPlan(ent, args.Actor, args.Server, args.QuotedCost, $"{technology.ID} with prerequisites",
             database => ResearchUnlockAll.PlanFor(_prototypes, database.UnlockedTechnologies.Select(t => t.Id).ToList(), database.SupportedDisciplines.Select(d => d.Id).ToList(), technology));
     }
 
@@ -56,6 +56,8 @@ public sealed partial class ResearchUnlockAllSystem : EntitySystem
     private void TryUnlockPlan(
         Entity<ResearchConsoleComponent> ent,
         EntityUid user,
+        NetEntity quotedServer,
+        int quotedCost,
         string what,
         Func<TechnologyDatabaseComponent, List<TechnologyPrototype>> makePlan)
     {
@@ -69,24 +71,24 @@ public sealed partial class ResearchUnlockAllSystem : EntitySystem
         }
 
         if (!_research.TryGetClientServer(ent, out var serverUid, out var server)
+            || GetNetEntity(serverUid.Value) != quotedServer
             || !TryComp<TechnologyDatabaseComponent>(serverUid, out var database))
+        {
+            _research.QueueConsoleUpdate(ent);
             return;
+        }
 
         var plan = makePlan(database);
         if (plan.Count == 0)
             return;
 
-        var cost = ResearchUnlockAll.TotalCost(plan);
-        if (cost > server.Points)
+        if (!_research.TryPurchaseResearch(serverUid.Value, server, database, plan, quotedCost, out var cost))
         {
-            _popup.PopupEntity(Loc.GetString("research-console-unlock-all-not-enough", ("cost", cost), ("points", server.Points)), user);
+            if (cost > server.Points)
+                _popup.PopupEntity(Loc.GetString("research-console-unlock-all-not-enough", ("cost", cost), ("points", server.Points)), user);
+            _research.QueueConsoleUpdate(ent);
             return;
         }
-
-        _research.AddTechnologies(serverUid.Value, plan, database); // SCM
-
-        _research.ModifyServerPoints(serverUid.Value, -cost, server);
-        _research.UpdateTechnologyCards(serverUid.Value, database);
 
         _adminLog.Add(LogType.Action, LogImpact.Medium,
             $"{ToPrettyString(user):player} unlocked {plan.Count} technologies ({what}) for {cost} points at {ToPrettyString(ent)}, for server {ToPrettyString(serverUid.Value)}.");

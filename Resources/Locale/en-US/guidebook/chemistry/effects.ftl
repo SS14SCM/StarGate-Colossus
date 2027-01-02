@@ -396,6 +396,8 @@ reagent-effect-guidebook-plant-cryoxadone =
         *[other] age back
     } the plant, depending on the plant's age and time to grow
 
+reagent-effect-guidebook-plant-kudzu-remove = Removes the kudzu trait from a living plant
+
 reagent-effect-guidebook-plant-phalanximine =
     { $chance ->
         [1] Restores

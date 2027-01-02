@@ -140,3 +140,8 @@ seeds-cherry-name = cherry
 seeds-cherry-display-name = cherry tree
 seeds-anomaly-berry-name = anomaly berry
 seeds-anomaly-berry-display-name = anomaly berries
+
+seeds-mint-name = mint
+seeds-mint-display-name = mint
+seeds-juniper-name = juniper
+seeds-juniper-display-name = juniper

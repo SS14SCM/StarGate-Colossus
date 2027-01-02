@@ -52,12 +52,7 @@ public sealed partial class AnalyzerGeneDrawer : BoxContainer
     public AnalyzerGeneDrawer()
     {
         RobustXamlLoader.Load(this);
-        Toggle.OnPressed += _ =>
-        {
-            Pane.Visible = Toggle.Pressed;
-            Toggle.ToolTip = Loc.GetString(Expanded ? "botany-gene-close" : "botany-gene-open");
-            Toggled?.Invoke();
-        };
+        Toggle.OnPressed += _ => SetExpanded(Toggle.Pressed);
         Capture.OnPressed += _ =>
         {
             if (!Capture.Disabled && _trait is { } trait)
@@ -76,6 +71,19 @@ public sealed partial class AnalyzerGeneDrawer : BoxContainer
         Refresh();
     }
 
+    public void OpenForGene() => SetExpanded(true);
+
+    private void SetExpanded(bool expanded)
+    {
+        if (Expanded == expanded)
+            return;
+
+        Toggle.Pressed = expanded;
+        Pane.Visible = expanded;
+        Toggle.ToolTip = Loc.GetString(expanded ? "botany-gene-close" : "botany-gene-open");
+        Toggled?.Invoke();
+    }
+
     private void Send(PlantGeneAction action, PlantGene gene, float value)
     {
         if (_state is { CanEdit: true, TargetEntity: { } target } s)
@@ -88,7 +96,9 @@ public sealed partial class AnalyzerGeneDrawer : BoxContainer
         _trait = selected;
         // Keep the bank in characteristic order, with the most desirable values first.
         var sorted = state.Bank.OrderBy(sample => sample.Gene)
-            .ThenBy(sample => sample.Gene is PlantGene.Maturation or PlantGene.Production ? sample.Value : -sample.Value)
+            .ThenBy(sample => sample.Gene is PlantGene.Maturation or PlantGene.Production or PlantGene.WaterConsumption
+                or PlantGene.NutrientConsumption or PlantGene.LowHeatTolerance or PlantGene.LowPressureTolerance
+                ? sample.Value : -sample.Value)
             .ToArray();
         if (!_displayed.SequenceEqual(sorted))
         {
@@ -174,7 +184,12 @@ public sealed partial class AnalyzerGeneDrawer : BoxContainer
                     continue;
                 Remove.Disabled = !s.CanEdit;
                 Apply.Disabled = !s.CanEdit || !sample.CanApply(s.Genes);
-                if (s.Genes.TryGetValue(sample.Gene, out var before))
+                if (!sample.FitsRecipientRange(s.Genes))
+                {
+                    previewText = Loc.GetString("botany-gene-inverted-range");
+                    previewTooltip = previewText;
+                }
+                else if (s.Genes.TryGetValue(sample.Gene, out var before))
                 {
                     string TransferReading(bool exact) => Loc.GetString("botany-gene-base-preview",
                         ("before", Format(before, exact)), ("after", Format(sample.Value, exact)), ("gene", GeneName(sample.Gene)));

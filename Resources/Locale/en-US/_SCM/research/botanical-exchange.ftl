@@ -4,10 +4,9 @@ scm-bio-project-ready = All specimens needed for this project have already been 
 scm-bio-project-known = This technology is already known or this project was previously completed.
 scm-bio-project-unavailable = The research server is unavailable or unpowered.
 scm-bio-project-invalid = A fresh harvested specimen with its own characteristic chemicals is required.
-scm-bio-project-examine = Biological project: {$name} ({$count}/{$required} specimens). Alternative research cost: {$cost} points (normally {$normal}). Suitable species: {$species}. Submit real harvested crops by using them on this server.
+scm-bio-project-examine = {$name}: {$count}/{$required} specimens
 scm-bio-project-complete-verb = Fund {$name} at {$server} #{$serverId} ({$cost} RP)
 scm-bio-project-completed = {$name} was researched using botanical evidence.
-scm-bio-project-unknown-species = Unknown species
 
 research-technology-scm-bio-thermal-cultivation = Biothermal cultivation
 scm-lathe-thermogel-status = [color=yellow]Heat emission[/color] is reduced during production with thermogel.

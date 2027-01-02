@@ -23,10 +23,10 @@ namespace Content.Client._Goobstation.Research.UI;
 [GenerateTypedNameReferences]
 public sealed partial class FancyResearchConsoleMenu : FancyWindow
 {
-    public Action<string>? OnTechnologyCardPressed;
+    public Action<string, int>? OnTechnologyCardPressed;
     public Action? OnServerButtonPressed;
-    public Action<ProtoId<TechDisciplinePrototype>?>? OnUnlockAllPressed; // SCM: null discipline means every discipline
-    public Action<ProtoId<TechnologyPrototype>>? OnUnlockWithPrerequisitesPressed; // SCM
+    public Action<ProtoId<TechDisciplinePrototype>?, int>? OnUnlockAllPressed; // SCM: null discipline means every discipline
+    public Action<ProtoId<TechnologyPrototype>, int>? OnUnlockWithPrerequisitesPressed; // SCM
 
     [Dependency] private IEntityManager _entity = default!;
     [Dependency] private IPrototypeManager _prototype = default!;
@@ -58,6 +58,25 @@ public sealed partial class FancyResearchConsoleMenu : FancyWindow
     /// All technologies and their availability
     /// </summary>
     public Dictionary<string, ResearchAvailability> List = new();
+    private Dictionary<string, int> _discountedCosts = new();
+    private NetEntity? _quotedServer;
+    private List<string>? _quotedUnlocked;
+    private List<string>? _quotedDisciplines;
+
+    public bool MatchesResearchState(ResearchConsoleBoundInterfaceState state) =>
+        _quotedServer == state.Server && List.SequenceEqual(state.Researches) &&
+        _discountedCosts.SequenceEqual(state.Discounts) &&
+        _quotedUnlocked != null && _quotedUnlocked.SequenceEqual(state.UnlockedTechnologies) &&
+        _quotedDisciplines != null && _quotedDisciplines.SequenceEqual(state.SupportedDisciplines);
+
+    public void UpdatePanels(ResearchConsoleBoundInterfaceState state)
+    {
+        _quotedServer = state.Server;
+        _discountedCosts = state.Discounts;
+        _quotedUnlocked = state.UnlockedTechnologies;
+        _quotedDisciplines = state.SupportedDisciplines;
+        UpdatePanels(state.Researches);
+    }
 
     /// <summary>
     /// Cached research points
@@ -174,8 +193,8 @@ public sealed partial class FancyResearchConsoleMenu : FancyWindow
         RecenterButton.OnPressed += _ => Recenter();
 */
         BackToDisciplinesButton.OnPressed += _ => ShowDisciplineSelection(); // SCM
-        UnlockAllButton.OnPressed += _ => OnUnlockAllPressed?.Invoke(null); // SCM
-        UnlockDisciplineButton.OnPressed += _ => OnUnlockAllPressed?.Invoke(_selectedDiscipline); // SCM
+        UnlockAllButton.OnPressed += _ => RequestUnlockAll(null);
+        UnlockDisciplineButton.OnPressed += _ => RequestUnlockAll(_selectedDiscipline);
 
         // Empty initialization
         UpdatePanels(List);
@@ -211,6 +230,8 @@ public sealed partial class FancyResearchConsoleMenu : FancyWindow
 // SCM-start:
         if (_selectedDiscipline != null)
             PopulateResearchField();
+        else if (CurrentTech is { } selected && List.TryGetValue(selected.Id, out var availability))
+            SelectTech(_prototype.Index(selected), availability);
 
         UpdateUnlockAllButtons();
 // SCM-end.
@@ -396,6 +417,26 @@ public sealed partial class FancyResearchConsoleMenu : FancyWindow
     /// <summary>
     /// Shows what the "research everything" buttons would unlock and cost, and disables them when they can't be used.
     /// </summary>
+    private void RequestUnlockAll(ProtoId<TechDisciplinePrototype>? discipline)
+    {
+        if (!TryGetUnlockState(out var researched, out var supported))
+            return;
+        var plan = ResearchUnlockAll.Plan(_prototype, researched, supported, discipline);
+        var cost = ResearchUnlockAll.TotalCost(plan, _discountedCosts);
+        if (CanUnlock(plan, cost))
+            OnUnlockAllPressed?.Invoke(discipline, cost);
+    }
+
+    private void RequestUnlockWithPrerequisites(TechnologyPrototype technology)
+    {
+        if (!TryGetUnlockState(out var researched, out var supported))
+            return;
+        var plan = ResearchUnlockAll.PlanFor(_prototype, researched, supported, technology);
+        var cost = ResearchUnlockAll.TotalCost(plan, _discountedCosts);
+        if (CanUnlock(plan, cost))
+            OnUnlockWithPrerequisitesPressed?.Invoke(technology.ID, cost);
+    }
+
     private void UpdateUnlockAllButtons()
     {
         if (!TryGetUnlockState(out var researched, out var supported))
@@ -419,7 +460,7 @@ public sealed partial class FancyResearchConsoleMenu : FancyWindow
         {
             var tech = _infoPanel.Prototype;
             var plan = ResearchUnlockAll.PlanFor(_prototype, researched, supported, tech);
-            var cost = ResearchUnlockAll.TotalCost(plan);
+            var cost = ResearchUnlockAll.TotalCost(plan, _discountedCosts);
             _infoPanel.UpdateUnlockWithPrerequisites(
                 !researched.Contains(tech.ID),
                 CanUnlock(plan, cost),
@@ -431,7 +472,7 @@ public sealed partial class FancyResearchConsoleMenu : FancyWindow
 
     private void UpdateUnlockButton(Button button, List<TechnologyPrototype> plan, ProtoId<TechDisciplinePrototype>? discipline)
     {
-        var cost = ResearchUnlockAll.TotalCost(plan);
+        var cost = ResearchUnlockAll.TotalCost(plan, _discountedCosts);
         button.Disabled = !CanUnlock(plan, cost);
         button.ToolTip = plan.Count == 0
             ? Loc.GetString("research-console-unlock-all-nothing")
@@ -446,10 +487,17 @@ public sealed partial class FancyResearchConsoleMenu : FancyWindow
         researched = new HashSet<string>();
         supported = new List<string>();
 
+        if (_quotedUnlocked != null && _quotedDisciplines != null)
+        {
+            researched.UnionWith(_quotedUnlocked);
+            supported.AddRange(_quotedDisciplines);
+            return _quotedServer != null;
+        }
+
+        // Guidebook browsing has no live server quote.
         if (!_entity.TryGetComponent(Entity, out TechnologyDatabaseComponent? database))
             return false;
 
-        // The console's database can lag a tick behind the interface state, so count both as researched.
         researched.UnionWith(database.UnlockedTechnologies.Select(t => t.Id));
         researched.UnionWith(List.Where(t => t.Value == ResearchAvailability.Researched).Select(t => t.Key));
         supported.AddRange(database.SupportedDisciplines.Select(d => d.Id));
@@ -575,10 +623,10 @@ public sealed partial class FancyResearchConsoleMenu : FancyWindow
             return;
 
         CurrentTech = proto.ID;
-        var control = new FancyTechnologyInfoPanel(proto, !GuidebookReadOnly && _player.LocalEntity is { } user && _accessReader.IsAllowed(user, Entity), availability, _sprite); // SCM: read-only research browsing and safe window closure.
-        control.BuyAction += args => OnTechnologyCardPressed?.Invoke(args.ID);
+        var control = new FancyTechnologyInfoPanel(proto, !GuidebookReadOnly && _player.LocalEntity is { } user && _accessReader.IsAllowed(user, Entity), availability, _sprite, _discountedCosts); // SCM: read-only research browsing and safe window closure.
+        control.BuyAction += args => OnTechnologyCardPressed?.Invoke(args.ID, ResearchUnlockAll.Cost(args, _discountedCosts));
         control.PrerequisiteSelected += GoToTechnology; // SCM
-        control.UnlockWithPrerequisitesAction += args => OnUnlockWithPrerequisitesPressed?.Invoke(args.ID); // SCM
+        control.UnlockWithPrerequisitesAction += RequestUnlockWithPrerequisites; // SCM
         InfoContainer.AddChild(control);
         _infoPanel = control; // SCM
         UpdateUnlockAllButtons(); // SCM

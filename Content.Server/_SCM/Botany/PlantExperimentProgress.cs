@@ -1,10 +1,12 @@
+using Content.Shared.FixedPoint;
+
 namespace Content.Server.Botany.Systems;
 
 /// <summary>Mutable runtime state of a single living specimen, never inherited by its genetics.</summary>
 internal sealed class PlantExperimentProgress
 {
     public TimeSpan? Started { get; private set; }
-    public float Consumed { get; private set; }
+    public FixedPoint2 Consumed { get; private set; }
     public int StressCycles { get; private set; }
     public int Recoveries { get; private set; }
     public bool RecoveryArmed { get; private set; }
@@ -15,7 +17,7 @@ internal sealed class PlantExperimentProgress
         if (!condition)
         {
             Started = null;
-            Consumed = 0f;
+            Consumed = FixedPoint2.Zero;
             StressCycles = 0;
             return;
         }
@@ -30,7 +32,7 @@ internal sealed class PlantExperimentProgress
     }
 
     // Count actual removed reagent volume, not number of partial-dosage callbacks.
-    public void Consume(float amount) => Consumed += amount;
+    public void Consume(FixedPoint2 amount) => Consumed += amount;
     public void Stress() => StressCycles++;
     public void Recovery(float health, float endurance, float low, float high)
     {

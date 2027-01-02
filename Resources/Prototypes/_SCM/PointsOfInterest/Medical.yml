@@ -49,7 +49,7 @@
           availableJobs:
             DirectorOfCare: [ 1, 1 ]
             SCMLeadParamedic: [ 1, 1 ] # SCM
-            MdMedic: [ 5, 5 ]
+            MdMedic: [ 8, 8 ]  # SCM 5 > 8
           tags:
           - HeadOfPersonnel
           - HeadOfSecurity

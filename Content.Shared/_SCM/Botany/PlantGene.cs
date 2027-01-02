@@ -1,5 +1,7 @@
 using Robust.Shared.Serialization;
 using Robust.Shared.Localization;
+using Content.Shared.Chemistry.Reagent;
+using Robust.Shared.Prototypes;
 
 namespace Content.Shared._SCM.Botany;
 
@@ -31,16 +33,28 @@ public readonly record struct AnalyzerGeneSample(PlantGene Gene, float Value, in
     public static bool IsOrdinary(PlantGene gene, float value) => float.IsFinite(value) && gene switch
     {
         PlantGene.Endurance => value > 0,
-        PlantGene.Lifespan => value >= 0,
-        PlantGene.Maturation => value >= 1,
-        PlantGene.Production => value >= 3,
-        PlantGene.Potency => value is >= 0 and <= 50,
-        PlantGene.Yield => value is >= 0 and <= 6 && value == MathF.Truncate(value),
+        PlantGene.Maturation or PlantGene.Production => value >= 1,
+        PlantGene.Yield => value >= 0 && (double) value <= int.MaxValue && value == MathF.Truncate(value),
+        PlantGene.Lifespan or PlantGene.Potency or PlantGene.WaterConsumption or PlantGene.NutrientConsumption or
+            PlantGene.LowHeatTolerance or PlantGene.HighHeatTolerance or PlantGene.LowPressureTolerance or
+            PlantGene.HighPressureTolerance or PlantGene.PestTolerance or PlantGene.WeedTolerance or
+            PlantGene.ToxinsTolerance => value >= 0,
         _ => false,
     };
 
     public bool CanApply(Dictionary<PlantGene, float> genes) =>
-        Count > 0 && IsOrdinary(Gene, Value) && genes.TryGetValue(Gene, out var current) && current != Value;
+        Count > 0 && IsOrdinary(Gene, Value) && genes.TryGetValue(Gene, out var current) && current != Value
+        && FitsRecipientRange(genes);
+
+    // Replacing one bound never silently changes the other bound or consumes an incompatible sample.
+    public bool FitsRecipientRange(Dictionary<PlantGene, float> genes) => Gene switch
+    {
+        PlantGene.LowHeatTolerance => genes.TryGetValue(PlantGene.HighHeatTolerance, out var high) && float.IsFinite(high) && Value <= high,
+        PlantGene.HighHeatTolerance => genes.TryGetValue(PlantGene.LowHeatTolerance, out var low) && float.IsFinite(low) && low >= 0 && Value >= low,
+        PlantGene.LowPressureTolerance => genes.TryGetValue(PlantGene.HighPressureTolerance, out var high) && float.IsFinite(high) && Value <= high,
+        PlantGene.HighPressureTolerance => genes.TryGetValue(PlantGene.LowPressureTolerance, out var low) && float.IsFinite(low) && low >= 0 && Value >= low,
+        _ => true,
+    };
 
     public static bool TryCapture(List<AnalyzerGeneSample> bank, PlantGene gene, float value)
     {
@@ -85,7 +99,7 @@ public readonly record struct PlantAnalyzerSpeciesChangedEvent(ulong PreviousOcc
 public enum PlantAnalyzerMountVisuals : byte { Installed }
 
 [Serializable, NetSerializable]
-public enum PlantExperimentKind : byte { Hyperzine, Blood, Toxin, Recovery, Nothing, Cross, Pests, Cold, Vacuum, Fire }
+public enum PlantExperimentKind : byte { Hyperzine, Blood, Toxin, Recovery, Nothing, Cross, Pests, Cold, Vacuum, Fire, Absorb, Item }
 
 /// <summary>Observations include stored experiment progress, not estimated chance.
 /// Numeric readings are display samples; the server's actual condition still controls mutation.</summary>
@@ -94,7 +108,7 @@ public readonly record struct PlantExperimentReading(
     string TargetName, PlantExperimentKind Kind, int ElapsedSeconds, int DurationSeconds,
     int Count, int GoalCount, float Current, float Threshold,
     float Secondary, float SecondaryThreshold, bool Condition,
-    bool RecoveryArmed, bool Queued, string? PollenName = null)
+    bool RecoveryArmed, bool Queued, string? PollenName = null, string? Reagent = null, string? ItemHint = null)
 {
     public string Localize()
     {
@@ -107,8 +121,11 @@ public readonly record struct PlantExperimentReading(
             ? "botany-analyzer-experiment-condition-ok" : "botany-analyzer-experiment-condition-not-met");
         var detail = Kind switch
         {
-            PlantExperimentKind.Blood => Loc.GetString("botany-analyzer-experiment-blood",
-                ("reading", F(Current)), ("limit", F(Threshold)), ("time", time), ("count", count), ("status", status)),
+            PlantExperimentKind.Blood => Loc.GetString("botany-analyzer-experiment-blood", ("count", count)),
+            PlantExperimentKind.Absorb when Reagent != null &&
+                IoCManager.Resolve<IPrototypeManager>().TryIndex<ReagentPrototype>(Reagent, out var reagent) =>
+                Loc.GetString("botany-analyzer-experiment-absorb", ("reagent", reagent.LocalizedName), ("count", count)),
+            PlantExperimentKind.Item when ItemHint != null => Loc.GetString(ItemHint),
             PlantExperimentKind.Toxin => Loc.GetString("botany-analyzer-experiment-toxin",
                 ("reading", F(Current)), ("limit", F(Threshold)), ("time", time), ("status", status)),
             PlantExperimentKind.Hyperzine => Loc.GetString("botany-analyzer-experiment-hyperzine",

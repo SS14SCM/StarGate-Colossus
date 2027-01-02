@@ -70,25 +70,33 @@ public sealed partial class CrayonSystem : SharedCrayonSystem
         if (!_decals.TryAddDecal(component.SelectedState, args.ClickLocation.Offset(new Vector2(-0.5f, -0.5f)), out _, component.Color, cleanable: true))
             return;
 
-        if (component.UseSound != null)
-            _audio.PlayPvs(component.UseSound, uid, AudioParams.Default.WithVariation(0.125f));
-
-        // Frontier: check if crayon is infinite
-        if (component.Charges != int.MaxValue)
-        {
-            // Decrease "Ammo"
-            component.Charges--;
-            Dirty(uid, component);
-        }
-        // End Frontier
+        TryUseCharge(uid, args.User, component);
 
         _adminLogger.Add(LogType.CrayonDraw, LogImpact.Low, $"{ToPrettyString(args.User):user} drew a {component.Color:color} {component.SelectedState}");
         args.Handled = true;
+    }
+
+    /// <summary>Consume one normal drawing charge without creating a floor decal.</summary>
+    public bool TryUseCharge(EntityUid uid, EntityUid user, CrayonComponent? component = null)
+    {
+        if (!Resolve(uid, ref component) || component.Charges <= 0 ||
+            TerminatingOrDeleted(uid) || EntityManager.IsQueuedForDeletion(uid))
+            return false;
+
+        if (component.UseSound != null)
+            _audio.PlayPvs(component.UseSound, uid, AudioParams.Default.WithVariation(0.125f));
+
+        if (component.Charges != int.MaxValue)
+        {
+            component.Charges--;
+            Dirty(uid, component);
+        }
 
         if (component.DeleteEmpty && component.Charges <= 0)
-            UseUpCrayon(uid, args.User);
+            UseUpCrayon(uid, user);
         else
             _uiSystem.ServerSendUiMessage(uid, SharedCrayonComponent.CrayonUiKey.Key, new CrayonUsedMessage(component.SelectedState));
+        return true;
     }
 
     private void OnCrayonUse(EntityUid uid, CrayonComponent component, UseInHandEvent args)

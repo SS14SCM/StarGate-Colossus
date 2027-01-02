@@ -1,4 +1,6 @@
 using Content.Shared.Database;
+using Content.Server._SCM.Research;
+using Content.Shared._SCM.Research;
 using Content.Shared.Research.Components;
 using Content.Shared.Research.Prototypes;
 using JetBrains.Annotations;
@@ -7,6 +9,23 @@ namespace Content.Server.Research.Systems;
 
 public sealed partial class ResearchSystem
 {
+    [Dependency] private BotanicalResearchExchangeSystem _botanicalResearch = default!;
+
+    // Always calculate and debit the quote against the real server, never a client-provided price.
+    internal bool TryPurchaseResearch(EntityUid server, ResearchServerComponent points, TechnologyDatabaseComponent database,
+        List<TechnologyPrototype> plan, int? quotedCost, out int cost)
+    {
+        var discounts = _botanicalResearch.GetDiscountedCosts(server);
+        cost = ResearchUnlockAll.TotalCost(plan, discounts);
+        if (plan.Count == 0 || cost > points.Points || (quotedCost != null && cost != quotedCost))
+            return false;
+
+        _botanicalResearch.SealDiscounts(server, plan, discounts);
+        ModifyServerPoints(server, -cost, points);
+        AddTechnologies(server, plan, database);
+        UpdateTechnologyCards(server, database);
+        return true;
+    }
     /// <summary>
     /// Syncs the primary entity's database to that of the secondary entity's database.
     /// </summary>
@@ -52,12 +71,13 @@ public sealed partial class ResearchSystem
         string prototypeid,
         EntityUid user,
         ResearchClientComponent? component = null,
-        TechnologyDatabaseComponent? clientDatabase = null)
+        TechnologyDatabaseComponent? clientDatabase = null,
+        int? quotedCost = null)
     {
         if (!PrototypeManager.TryIndex<TechnologyPrototype>(prototypeid, out var prototype))
             return false;
 
-        return UnlockTechnology(client, prototype, user, component, clientDatabase);
+        return UnlockTechnology(client, prototype, user, component, clientDatabase, quotedCost);
     }
 
     /// <summary>
@@ -68,24 +88,20 @@ public sealed partial class ResearchSystem
         TechnologyPrototype prototype,
         EntityUid user,
         ResearchClientComponent? component = null,
-        TechnologyDatabaseComponent? clientDatabase = null)
+        TechnologyDatabaseComponent? clientDatabase = null,
+        int? quotedCost = null)
     {
         if (!Resolve(client, ref component, ref clientDatabase, false))
             return false;
 
-        if (!TryGetClientServer(client, out var serverEnt, out _, component))
+        if (!TryGetClientServer(client, out var serverEnt, out var points, component) ||
+            !TryComp<TechnologyDatabaseComponent>(serverEnt, out var actualDatabase) ||
+            !IsTechnologyAvailable(actualDatabase, prototype) ||
+            !TryPurchaseResearch(serverEnt.Value, points, actualDatabase, [prototype], quotedCost, out var cost))
             return false;
-
-        if (!CanServerUnlockTechnology(client, prototype, clientDatabase, component))
-            return false;
-
-        AddTechnology(serverEnt.Value, prototype);
-        //TrySetMainDiscipline(prototype, serverEnt.Value); // Goobstation commented
-        ModifyServerPoints(serverEnt.Value, -prototype.Cost);
-        UpdateTechnologyCards(serverEnt.Value);
 
         _adminLog.Add(LogType.Action, LogImpact.Medium,
-            $"{ToPrettyString(user):player} unlocked {prototype.ID} (discipline: {prototype.Discipline}, tier: {prototype.Tier}) at {ToPrettyString(client)}, for server {ToPrettyString(serverEnt.Value)}.");
+            $"{ToPrettyString(user):player} unlocked {prototype.ID} (discipline: {prototype.Discipline}, tier: {prototype.Tier}) at {ToPrettyString(client)}, for server {ToPrettyString(serverEnt.Value)}; {cost} points.");
         return true;
     }
 
@@ -170,13 +186,12 @@ public sealed partial class ResearchSystem
         if (!Resolve(uid, ref client, ref database, false))
             return false;
 
-        if (!TryGetClientServer(uid, out _, out var serverComp, client))
+        if (!TryGetClientServer(uid, out var server, out var serverComp, client) ||
+            !TryComp<TechnologyDatabaseComponent>(server, out var actualDatabase) ||
+            !IsTechnologyAvailable(actualDatabase, technology))
             return false;
 
-        if (!IsTechnologyAvailable(database, technology))
-            return false;
-
-        if (technology.Cost > serverComp.Points)
+        if (ResearchUnlockAll.Cost(technology, _botanicalResearch.GetDiscountedCosts(server.Value)) > serverComp.Points)
             return false;
 
         return true;

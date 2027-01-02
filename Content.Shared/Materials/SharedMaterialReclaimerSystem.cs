@@ -104,6 +104,14 @@ public abstract partial class SharedMaterialReclaimerSystem : EntitySystem
         return !TryComp<PhysicalCompositionComponent>(item, out var composition) || composition.MaterialComposition.Count == 0;
     }
 
+    /// <summary>A component can protect a loaded device before intake changes its hand, slot or machine state.</summary>
+    protected string? GetReclaimBlocker(EntityUid item)
+    {
+        var attempt = new ReclaimAttemptEvent();
+        RaiseLocalEvent(item, ref attempt);
+        return attempt.Reason;
+    }
+
     public bool TryStartProcessItem(EntityUid uid, EntityUid item, MaterialReclaimerComponent? component = null, EntityUid? user = null, bool predictSound = true) // Frontier: add predictSound
     {
         // SCM-start
@@ -122,6 +130,10 @@ public abstract partial class SharedMaterialReclaimerSystem : EntitySystem
 
         if (_whitelistSystem.IsWhitelistFail(component.Whitelist, item) && !ReturnsRecipe(item, component) || // SCM: && !ReturnsRecipe(item, component)
             _whitelistSystem.IsBlacklistPass(component.Blacklist, item))
+            return false;
+
+        // Manual, magnet and collision intake must all honor the same refusal.
+        if (GetReclaimBlocker(item) != null)
             return false;
 
         if (Container.TryGetContainingContainer((item, null, null), out _) && !Container.TryRemoveFromContainer(item))
@@ -317,3 +329,7 @@ public abstract partial class SharedMaterialReclaimerSystem : EntitySystem
 
 [ByRefEvent]
 public record struct GotReclaimedEvent(EntityCoordinates ReclaimerCoordinates);
+
+/// <summary>Supply a localization key to refuse recycling. Checking must not mutate the item.</summary>
+[ByRefEvent]
+public record struct ReclaimAttemptEvent(string? Reason);
